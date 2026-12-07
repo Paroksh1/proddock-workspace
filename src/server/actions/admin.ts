@@ -8,6 +8,7 @@ import { asUser, dbErrorMessage } from "@/lib/db";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { optText, firstZodError } from "@/lib/schemas";
 import type { ActionResult } from "@/lib/action";
+import { passwordRule } from "@/lib/password-rule";
 
 /** 16-character temporary password that satisfies the password policy. */
 function temporaryPassword(): string {
@@ -30,7 +31,49 @@ const workspaceSchema = z.object({
   timezone: z.string().trim().min(1).max(64).default("UTC"),
 });
 
-export async function createClientWorkspace(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+const personSchema = z.object({
+  name: z.string().trim().min(2, "Enter each person's name.").max(200),
+  email: z.string().trim().toLowerCase().email("Enter a valid email address for each person."),
+  password: z.string().trim().max(200),
+  role: z.enum(["client_reviewer", "client_viewer"]),
+});
+
+export interface ClientLogin { name: string; email: string; password: string; role: "client_reviewer" | "client_viewer"; generated: boolean }
+export interface NewClientResult { workspaceId: string; name: string; slug: string; loginPath: string; mustChange: boolean; logins: ClientLogin[] }
+
+/** The client's people from the New client form: parallel personName / personEmail / personPassword / personRole fields. */
+function readPeople(fd: FormData): { people: ClientLogin[] } | { error: string } {
+  const col = (k: string) => fd.getAll(k).map((v) => String(v));
+  const names = col("personName"), emails = col("personEmail"), passwords = col("personPassword"), roles = col("personRole");
+  const people: ClientLogin[] = [];
+  for (let i = 0; i < names.length; i++) {
+    const raw = { name: names[i] ?? "", email: emails[i] ?? "", password: passwords[i] ?? "", role: roles[i] || "client_reviewer" };
+    if (!raw.name.trim() && !raw.email.trim() && !raw.password.trim()) continue; // an empty row
+    const p = personSchema.safeParse(raw);
+    if (!p.success) return { error: firstZodError(p.error) };
+    let password = p.data.password;
+    const generated = !password;
+    if (generated) password = temporaryPassword();
+    else {
+      const ok = passwordRule.safeParse(password);
+      if (!ok.success) return { error: `Password for ${p.data.email}: ${ok.error.issues[0]!.message}` };
+    }
+    people.push({ name: p.data.name, email: p.data.email, password, role: p.data.role, generated });
+  }
+  const seen = new Set<string>();
+  for (const p of people) {
+    if (seen.has(p.email)) return { error: `${p.email} is entered twice.` };
+    seen.add(p.email);
+  }
+  return { people };
+}
+
+/**
+ * Creates the client organisation, its private workspace (the client portal) and, when people are
+ * given, their sign-in accounts with the passwords chosen here (or generated when left blank).
+ * Either everything is created or nothing is: accounts made before a failure are removed again.
+ */
+export async function createClientWorkspace(_prev: ActionResult, fd: FormData): Promise<ActionResult<NewClientResult>> {
   const user = await requireSuperAdmin();
   const p = workspaceSchema.safeParse(Object.fromEntries(fd));
   if (!p.success) return { ok: false, error: firstZodError(p.error) };
@@ -40,7 +83,36 @@ export async function createClientWorkspace(_prev: ActionResult, fd: FormData): 
   } catch {
     return { ok: false, error: "Unknown time zone. Use a name such as Asia/Kolkata or Europe/London." };
   }
+  const read = readPeople(fd);
+  if ("error" in read) return { ok: false, error: read.error };
+  const people = read.people;
+  const mustChange = fd.get("mustChange") === "on";
   const slug = slugify(d.slug ?? d.workspaceName ?? d.clientName);
+
+  if (people.length) {
+    const taken = await asUser(user.id, async (tx) => {
+      const [w] = await tx`select 1 from workspaces where slug = ${slug}`;
+      const emails = await tx<{ email: string }[]>`select email from profiles where email = any(${people.map((x) => x.email)})`;
+      return { slug: !!w, emails: emails.map((e) => e.email) };
+    });
+    if (taken.slug) return { ok: false, error: `The portal address “${slug}” is taken. Choose another.` };
+    if (taken.emails.length) return { ok: false, error: `An account already exists for ${taken.emails.join(", ")}. Add existing people from the client's People & access tab instead.` };
+  }
+
+  // Sign-in accounts first, so a failure here leaves no half-made workspace behind.
+  const sb = people.length ? supabaseAdmin() : null;
+  const accountIds: string[] = [];
+  const undo = async () => { for (const id of accountIds) await sb!.auth.admin.deleteUser(id).catch(() => null); };
+  for (const person of people) {
+    const { data, error } = await sb!.auth.admin.createUser({ email: person.email, password: person.password, email_confirm: true, user_metadata: { full_name: person.name } });
+    if (error || !data.user) {
+      await undo();
+      const msg = error?.message ?? "unknown error";
+      return { ok: false, error: /already/i.test(msg) ? `An account with ${person.email} already exists.` : /weak|password/i.test(msg) ? `The password for ${person.email} was refused: ${msg}` : `The account for ${person.email} could not be created: ${msg}` };
+    }
+    accountIds.push(data.user.id);
+  }
+
   let wsId = "";
   try {
     await asUser(user.id, async (tx) => {
@@ -51,13 +123,27 @@ export async function createClientWorkspace(_prev: ActionResult, fd: FormData): 
       wsId = w!.id;
       await tx`select app.log_event(${wsId}::uuid, 'workspace.created', 'workspace', ${wsId}::uuid,
         ${`Workspace created for ${d.clientName}.`}, null, null, false)`;
+      for (const [i, person] of people.entries()) {
+        const id = accountIds[i]!;
+        await tx`insert into profiles (id, email, full_name, title, global_role, must_change_password)
+                 values (${id}, ${person.email}, ${person.name}, ${d.clientName}, 'client', ${mustChange})`;
+        await tx`insert into workspace_members (workspace_id, user_id, role, can_publish, can_delete, created_by)
+                 values (${wsId}, ${id}, ${person.role}, false, false, ${user.id})`;
+        await tx`select app.log_event(${wsId}::uuid, 'user.created', 'profile', ${id}::uuid,
+          ${`Client login created for ${person.name} (${person.role === "client_reviewer" ? "reviewer" : "viewer"}).`}, null, null, false)`;
+      }
     });
   } catch (e) {
+    await undo();
     const msg = dbErrorMessage(e);
-    return { ok: false, error: msg === "That record already exists." ? `The workspace address “${slug}” is taken. Choose another.` : msg };
+    return { ok: false, error: msg === "That record already exists." ? `The portal address “${slug}” is taken. Choose another.` : msg };
   }
   revalidatePath("/admin", "layout");
-  redirect(`/admin/clients/${wsId}?created=1`);
+  if (!people.length) redirect(`/admin/clients/${wsId}?created=1`);
+  return {
+    ok: true,
+    data: { workspaceId: wsId, name: d.clientName, slug, loginPath: `/login?next=/c/${slug}`, mustChange, logins: people },
+  };
 }
 
 const wsUpdateSchema = z.object({

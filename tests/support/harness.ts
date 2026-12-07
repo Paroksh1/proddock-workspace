@@ -53,6 +53,10 @@ export function trackOrg(id: string) {
   created.orgs.push(id);
 }
 
+export function trackUser(id: string) {
+  created.users.push(id);
+}
+
 /** Run a server action. Next.js redirects throw; return the destination instead. */
 export async function run<T>(fn: () => Promise<T>): Promise<T | { redirect: string }> {
   try {

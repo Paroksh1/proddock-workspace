@@ -1,17 +1,11 @@
 "use server";
 import { redirect } from "next/navigation";
-import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { supabaseServer } from "@/lib/supabase/server";
 import { asUser } from "@/lib/db";
 import type { ActionResult } from "@/lib/action";
+import { passwordRule } from "@/lib/password-rule";
 
-const passwordRule = z
-  .string()
-  .min(12, "Use at least 12 characters.")
-  .regex(/[a-z]/, "Include a lower-case letter.")
-  .regex(/[A-Z]/, "Include an upper-case letter.")
-  .regex(/[0-9]/, "Include a number.");
 
 export async function changePassword(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
   const user = await requireUser({ allowPasswordChange: true });

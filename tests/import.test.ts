@@ -17,7 +17,7 @@ import { ymdInTz, toLocalInput } from "@/lib/format";
 import { parseResearchJson, checkProspect, normaliseProspect, toProspectInput } from "@/lib/research/format";
 import { parseResearchText } from "@/lib/research/text-parser";
 import { parseMessages, matchMessages } from "@/lib/outreach-import";
-import { session, sql, createTestUser, actAs, run, form, cleanup, trackOrg, RUN, uuid, type TestUser } from "./support/harness";
+import { session, sql, createTestUser, actAs, run, form, cleanup, trackOrg, trackUser, asUser, signIn, RUN, uuid, type TestUser } from "./support/harness";
 
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
 vi.mock("@/lib/auth", async (importOriginal) => {
@@ -399,6 +399,55 @@ describe("Review, publish, approve, outreach, report", () => {
     const [revision] = await sql<{ metrics: Record<string, number> }[]>`select metrics from report_revisions where report_id = ${reportId}`;
     expect(revision!.metrics.initial_sent).toBe(10);
     expect(revision!.metrics.approved).toBe(10);
+  });
+});
+
+describe("New client with logins", () => {
+  it("creates the client, its portal and the people's logins in one step, and they can sign in", async () => {
+    actAs(boss);
+    const slug = `newco-${RUN}`;
+    const chosen = `Chosen-${RUN}-Pass9`;
+    const base = { clientName: `NewCo ${RUN}`, slug, timezone: "Europe/London", mustChange: "on" };
+    const people = {
+      personName: ["Alex Reviewer", "Viv Viewer"],
+      personEmail: [`alex.${RUN}@newco.test`, `viv.${RUN}@newco.test`],
+      personPassword: [chosen, ""],
+      personRole: ["client_reviewer", "client_viewer"],
+    };
+
+    const weak = await createClientWorkspace({ ok: false }, form({ ...base, ...people, personPassword: ["short", ""] }));
+    expect(weak.ok).toBe(false);
+    expect(weak.error).toMatch(/12 characters/);
+    const twice = await createClientWorkspace({ ok: false }, form({ ...base, ...people, personEmail: [people.personEmail[0]!, people.personEmail[0]!] }));
+    expect(twice.error).toMatch(/twice/);
+    expect(await sql`select 1 from workspaces where slug = ${slug}`).toHaveLength(0); // nothing half-made
+
+    const r = await createClientWorkspace({ ok: false }, form({ ...base, ...people }));
+    expect(r.ok, r.error).toBe(true);
+    const d = r.data!;
+    const [w] = await sql<{ client_org_id: string }[]>`select client_org_id from workspaces where id = ${d.workspaceId}`;
+    trackOrg(w!.client_org_id);
+    const ids = await sql<{ id: string; email: string; must_change_password: boolean; role: string }[]>`
+      select p.id, p.email, p.must_change_password, m.role from profiles p join workspace_members m on m.user_id = p.id and m.workspace_id = ${d.workspaceId}
+      where p.global_role = 'client' order by p.email`;
+    ids.forEach((u) => trackUser(u.id));
+    expect(ids.map((u) => u.role)).toEqual(["client_reviewer", "client_viewer"]);
+    expect(ids.every((u) => u.must_change_password)).toBe(true);
+    expect(d.loginPath).toBe(`/login?next=/c/${slug}`);
+    expect(d.logins[0]!.password).toBe(chosen);
+    expect(d.logins[1]!.generated).toBe(true);
+    expect(d.logins[1]!.password).toMatch(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{12,}$/);
+
+    // Both can sign in with those passwords, and see only their own workspace.
+    for (const [i, u] of ids.entries()) {
+      const tu: TestUser = { id: u.id, email: u.email, password: d.logins.find((l) => l.email === u.email)!.password, role: "client", fullName: people.personName[i]! };
+      await signIn(tu);
+      const seen = await asUser(u.id, (tx) => tx<{ id: string }[]>`select id from workspaces`);
+      expect(seen.map((x) => x.id)).toEqual([d.workspaceId]);
+    }
+
+    const again = await createClientWorkspace({ ok: false }, form({ ...base, slug: `${slug}-2`, ...people }));
+    expect(again.error).toMatch(/already exists/);
   });
 });
 

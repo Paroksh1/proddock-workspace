@@ -168,11 +168,12 @@ Nothing has been deployed yet. These are the steps, not something that has alrea
 
 1. **First Super Admin**: `npm run admin:create` (above). Further ProdDock staff: **Settings →
    Users → Create an account** (account type *ProdDock operations* or *super admin*).
-2. **New client**: **Clients → New client** (organisation, portal address, time zone). Then
-   **New campaign** (set it **Active** when ready), optionally a scorecard and exclusion list.
-3. **Client people**: on the workspace, **People & access → Invite a new person**, account type
-   *Client user*, role *Client reviewer* (decides) or *Client viewer* (read only). Copy the
-   one-time temporary password and send it privately. They must change it at first sign-in.
+2. **New client and their logins**: **Clients → New client**. One form creates the organisation,
+   its private portal (`/c/<portal-address>`) and a login for each client person (name, email,
+   password typed or generated, *Reviewer* or *Viewer*). The portal link and passwords are shown
+   once after saving. Then **New campaign** (set it **Active** when ready), optionally a scorecard
+   and exclusion list.
+3. **More client people later**: on the workspace, **People & access → Invite a new person**.
 4. Use **Preview client portal** to check what they will see before sharing the link
    `https://<your-domain>/c/<portal-address>`.
 

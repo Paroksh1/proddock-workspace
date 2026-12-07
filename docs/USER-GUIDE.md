@@ -62,17 +62,39 @@ Do this once per client. About 5 minutes. The **Today** page shows a *Getting st
 (8 steps) until the first client has had a progress update published; hide it with **×** once you
 know the way.
 
-### Step 1: Create the client
-**Clients → New client**
+### Step 1: Create the client and their logins
+**Clients → New client**. One form creates the client, their private portal and the logins.
+
+**1. Client**
 
 | Field | What to enter |
 |---|---|
-| Client organisation name | The client company, e.g. *Example Tours* |
-| Portal address | Short lowercase name used in the link, e.g. `example-tours` → `/c/example-tours` |
-| Workspace time zone | The client's time zone. "Today", the daily batch and daily metrics follow it. |
-| Website, Country, Workspace name | Optional |
+| Client organisation name **\*** | The client company, e.g. *Example Tours* |
+| Portal address | Short lowercase name used in the link, e.g. `example-tours` → `/c/example-tours`. Blank = made from the name. |
+| Client time zone | The client's time zone. "Today", the daily batch and daily metrics follow it. |
+| Website, Country | Optional |
 
-You land on the workspace page: **Overview · People & access · Exclusion list · Workspace settings**.
+**2. Who at the client can sign in** (one block per person; **Add another person** for more)
+
+| Field | What to enter |
+|---|---|
+| Name **\*** | The person, e.g. *Jordan Lee* |
+| Email (their login) **\*** | Their work email. They sign in with it. |
+| Password | Type one (12+ characters with a lower-case letter, a capital and a number), press **Generate**, or leave blank to have one generated |
+| Access | **Reviewer** approves or rejects prospects. **Viewer** can only read. |
+
+**Ask each person to choose their own password the first time they sign in** is ticked by default.
+Untick it if they should keep the password you set.
+
+Press **Create client and logins**. The next screen shows the **portal link** and each person's
+**email and password once**, with copy buttons. Send the link and email by one channel and the
+password by another (for example email, then WhatsApp). The client signs in at that link and sees
+only their own portal, which stays empty until you publish a batch.
+
+Lost a password? Open the client → **People & access** → **Reset password**. Add someone later from
+the same tab.
+
+The workspace page has **Overview · People & access · Exclusion list · Workspace settings**.
 *Workspace settings* has **Client exports** (CSV/PDF for the client, never with internal data) and
 **Archived** (removes client access, keeps all data).
 
