@@ -1,0 +1,15 @@
+node_modules
+.next
+out
+.env
+.env.local
+.env*.local
+*.tsbuildinfo
+next-env.d.ts
+supabase/.branches
+supabase/.temp
+.DS_Store
+coverage
+
+# Local editor/agent settings
+.claude/

@@ -1,0 +1,133 @@
+@import "tailwindcss";
+
+/*
+  ProdDock Workspace design tokens.
+  Warm paper background, graphite ink, one restrained vermilion accent (the ProdDock signal colour),
+  fine borders and quiet status colours.
+*/
+:root {
+  --paper: #f6f4ef;
+  --paper-2: #efece4;
+  --surface: #ffffff;
+  --surface-2: #fbfaf7;
+  --ink: #1d1c1a;
+  --ink-2: #3a3833;
+  --mute: #6a665d;
+  --faint: #8f8a7f;
+  --line: #e3dfd5;
+  --line-2: #d3cec2;
+  --accent: #b4441f;
+  --accent-ink: #8f3315;
+  --accent-soft: #f7e7df;
+  --pos: #2e6a4c;
+  --pos-soft: #e5f0e9;
+  --neg: #a1342b;
+  --neg-soft: #f6e3e0;
+  --caution: #8a5f0e;
+  --caution-soft: #f6ecd6;
+  --info: #2b5784;
+  --info-soft: #e4ecf5;
+  --focus: #b4441f;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-paper-2: var(--paper-2);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-mute: var(--mute);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-pos: var(--pos);
+  --color-pos-soft: var(--pos-soft);
+  --color-neg: var(--neg);
+  --color-neg-soft: var(--neg-soft);
+  --color-caution: var(--caution);
+  --color-caution-soft: var(--caution-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, Menlo, monospace;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  ::selection { background: var(--accent-soft); color: var(--ink); }
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+  a { color: inherit; text-decoration: none; }
+  h1, h2, h3 { letter-spacing: -0.011em; }
+  input, select, textarea, button { font: inherit; color: inherit; }
+  table { border-collapse: collapse; }
+  .tabular { font-variant-numeric: tabular-nums; }
+}
+
+@layer components {
+  .field {
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-md);
+    padding: 0.42rem 0.6rem;
+    font-size: 14px;
+    line-height: 1.45;
+    transition: border-color 120ms, box-shadow 120ms;
+  }
+  .field:hover { border-color: #c4bfb2; }
+  .field:focus { outline: none; border-color: var(--ink-2); box-shadow: 0 0 0 3px rgba(29, 28, 26, 0.08); }
+  .field[aria-invalid="true"] { border-color: var(--neg); }
+  .field:disabled { background: var(--surface-2); color: var(--mute); }
+  textarea.field { min-height: 4.5rem; resize: vertical; }
+  select.field {
+    appearance: none;
+    padding-right: 1.8rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236a665d' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.55rem center;
+  }
+  .label { display: block; font-size: 12.5px; font-weight: 500; color: var(--ink-2); margin-bottom: 0.3rem; }
+  .hint { font-size: 12px; color: var(--mute); margin-top: 0.25rem; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+  .data-table { width: 100%; font-size: 13.5px; }
+  .data-table th {
+    text-align: left; font-weight: 500; font-size: 12px; color: var(--mute);
+    padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--line); background: var(--surface-2);
+    white-space: nowrap; position: sticky; top: 0; z-index: 1;
+  }
+  .data-table td { padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .data-table tbody tr:last-child td { border-bottom: 0; }
+  .data-table tbody tr:hover td { background: #fcfbf8; }
+  .prose-research p + p { margin-top: 0.6rem; }
+  .link { color: var(--accent-ink); text-decoration: underline; text-decoration-color: rgba(143, 51, 21, 0.3); text-underline-offset: 2px; }
+  .link:hover { text-decoration-color: var(--accent-ink); }
+}
+
+@media print {
+  body { background: #fff; font-size: 11pt; }
+  .no-print { display: none !important; }
+  .panel { border-color: #ccc; break-inside: avoid; }
+  a { text-decoration: none; }
+  @page { margin: 16mm 14mm; }
+}
