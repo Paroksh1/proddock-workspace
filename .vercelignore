@@ -1,0 +1,12 @@
+# Never upload local secrets, local tooling or test files to Vercel.
+.env
+.env.*
+!.env.example
+.claude
+.vercel
+node_modules
+.next
+coverage
+supabase/.temp
+supabase/.branches
+tests

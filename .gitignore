@@ -13,3 +13,6 @@ coverage
 
 # Local editor/agent settings
 .claude/
+
+# Vercel project link (local only)
+.vercel

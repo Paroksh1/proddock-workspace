@@ -139,7 +139,8 @@ sample data removed.
 
 ## Deploy (Supabase cloud + Vercel)
 
-Nothing has been deployed yet. These are the steps, not something that has already been done.
+`vercel.json` pins the server functions to London (`lhr1`); put the Supabase project in the same region
+(or change both) so every database round trip stays short.
 
 1. **Supabase project**: create one at supabase.com, in a region near your clients.
    - Link and push the schema: `npx supabase link --project-ref <ref>`, then `npx supabase db push`.
@@ -150,8 +151,11 @@ Nothing has been deployed yet. These are the steps, not something that has alrea
 2. **Vercel project**: import the repository and set the environment variables:
    - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`: from Supabase → Project Settings → API
    - `SUPABASE_SERVICE_ROLE_KEY`: same page, secret key. Mark it **sensitive**.
-   - `DATABASE_URL`: Supabase → Connect → **Session pooler** connection string. Mark it **sensitive**.
-   - `APP_URL`: your production URL, e.g. `https://workspace.proddock.cloud`
+   - `DATABASE_URL`: Supabase → Connect → **Transaction pooler** connection string (port 6543), with the
+     database password filled in. Mark it **sensitive**. Push migrations through the same host on port
+     5432 (session mode): `npx supabase db push --db-url <same URL with :5432>`.
+   - `DATABASE_POOL_SIZE`: `2` (serverless functions each keep a small pool)
+   - `APP_URL`: your production URL, e.g. `https://app.proddock.cloud`
    - `ALLOW_SAMPLE_SEED`: `false`
 3. Deploy, then **bootstrap the first admin** against production from your machine. Put the
    production values in your shell environment or a temporary `.env.local`, then run:
