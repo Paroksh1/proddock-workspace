@@ -80,7 +80,7 @@ export default async function ProspectDossier({ params, searchParams }: { params
       human_review_required: boolean; visibility: string; origin: string; is_illustrative: boolean; recorded_at: string }[]>`
       select id, email, status, recipient_jurisdiction, framework, basis, explanation, assessed_on, assessed_by, unresolved_concerns, review_by,
         human_review_required, visibility, origin, is_illustrative, recorded_at
-      from eligibility_assessments where prospect_id = ${id} order by recorded_at desc`;
+      from eligibility_assessments where prospect_id = ${id} order by assessed_on desc nulls last, recorded_at desc`;
     return { p, snap, readiness, qContacts, verifications, assessments, block, internal, versions, decisions, scores, events, responses, drafts, opportunities, meetings, audit, attachments, comments };
   });
   if (!data) notFound();

@@ -122,21 +122,33 @@ intervals, working days, definitions of success. Every save is kept as a **setti
 client can see.
 
 **Qualification & Outreach Policy** (on the campaign form). New campaigns start with the ProdDock
-standard: successful external verification required (only *valid / deliverable* counts), role-based
-business addresses permitted, inferred addresses permitted, a documented eligibility assessment with
-evidence required for the same address. Set, if they apply:
+standard: a relevant contact whose current role is confirmed, successful external verification
+(only *valid / deliverable* counts, and nothing else the provider reported may contradict it) no older
+than **30 days**, role-based business addresses permitted, inferred addresses permitted, and a
+documented eligibility assessment with evidence for the same address. Set, if they apply:
 
-- **Verification freshness (days)** and **Eligibility review period (days)**. There is no default: until
-  you set one, the campaign page shows it as a gap and no age check is made.
+- **Verification freshness (days)**: 30 by default; change it only deliberately. **Eligibility review
+  period (days)** has no default.
 - **Approved providers** (blank means any).
 - **Publicly published business email required** / untick **Provider-inferred business email
   permitted**.
-- **Sender jurisdiction**, **Target recipient jurisdictions**, **Campaign-specific restrictions**.
+- **Sender jurisdiction**, **Target recipient jurisdictions**, **Campaign-specific restrictions**. When
+  set, they are enforced: an assessment for an unlisted recipient jurisdiction, or with a different
+  sender jurisdiction, does not qualify. Enter them only once confirmed; never guess them.
+- **Research geography**: **Countries for new research** and **Paused countries**, one per line. New
+  research from anywhere else (or with no country) is kept out of the batch at import and refused at
+  publication. Records already published stay as they are.
 
 The minimum qualification score under Advanced settings is used only when the campaign has no
 scorecard threshold. Every policy change is a new settings version. Campaigns created before this
 policy existed keep their earlier rules until you tick **Adopt the ProdDock standard policy for this campaign**; adopting it
 never changes published versions or approvals.
+
+**Email approval** (Advanced settings → email-draft approval): each draft the client approves covers
+one message to the recipient named in it, with that exact subject and body. Record the send against
+that draft; a follow-up needs its own approved draft. Submitted and approved drafts cannot be edited:
+save a new version and submit it again. If something different was actually sent, record what was
+sent as an **exception** with the reason.
 
 **Starting from a previous campaign:** on *New campaign*, choose it under **Start from a previous
 campaign** (or **Duplicate settings** on a campaign page). Its settings and current scorecard are

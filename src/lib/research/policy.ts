@@ -17,7 +17,7 @@ export interface QualificationPolicy {
   allow_role_based: boolean;
   require_published_email: boolean;
   allow_inferred_email: boolean;
-  /** Maximum verification age in days. Null means no freshness policy has been set (shown as a gap). */
+  /** Maximum verification age in days. The standard policy uses 30; null means no freshness policy (shown as a gap). */
   verification_max_age_days: number | null;
   /** Empty means any provider. */
   approved_providers: string[];
@@ -28,6 +28,9 @@ export interface QualificationPolicy {
   require_eligibility: boolean;
   require_eligibility_evidence: boolean;
   eligibility_max_age_days: number | null;
+  /** Research geography: countries new research may come from (empty = any) and countries paused for new research. */
+  permitted_countries: string[];
+  paused_countries: string[];
   /** Bookkeeping */
   adopted_on: string | null;
 }
@@ -40,7 +43,7 @@ export const POLICY_DEFAULTS: QualificationPolicy = {
   allow_role_based: true,
   require_published_email: false,
   allow_inferred_email: true,
-  verification_max_age_days: null,
+  verification_max_age_days: 30,
   approved_providers: [],
   sender_jurisdiction: null,
   recipient_jurisdictions: [],
@@ -48,8 +51,32 @@ export const POLICY_DEFAULTS: QualificationPolicy = {
   require_eligibility: true,
   require_eligibility_evidence: true,
   eligibility_max_age_days: null,
+  permitted_countries: [],
+  paused_countries: [],
   adopted_on: null,
 };
+
+/** Country / jurisdiction comparison key. Mirrors app.norm_jurisdiction() in the database. */
+export function normJurisdiction(v: string | null | undefined): string | null {
+  const k = (v ?? "").trim().toLowerCase().replace(/\./g, "").replace(/\s+/g, " ");
+  if (!k) return null;
+  const syn: Record<string, string> = {
+    us: "united states", usa: "united states", "united states of america": "united states", "u s": "united states",
+    uk: "united kingdom", gb: "united kingdom", "great britain": "united kingdom", ca: "canada", in: "india",
+  };
+  return syn[k] ?? k;
+}
+
+/** Why new research from this country is outside the campaign's geography. Mirrors app.geography_block_reason(). */
+export function geographyBlockReason(pol: Pick<QualificationPolicy, "permitted_countries" | "paused_countries">, country: string | null): string | null {
+  const c = normJurisdiction(country);
+  if (c && pol.paused_countries.map(normJurisdiction).includes(c)) return `New research in ${country} is paused for this campaign.`;
+  if (pol.permitted_countries.length) {
+    if (!c) return "The organisation's country is not recorded; this campaign researches only specific countries.";
+    if (!pol.permitted_countries.map(normJurisdiction).includes(c)) return `${country} is outside this campaign's research geography (${pol.permitted_countries.join(", ")}).`;
+  }
+  return null;
+}
 
 const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
 const numOrNull = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : null);
@@ -81,6 +108,8 @@ export function normalisePolicy(r: Record<string, unknown>): QualificationPolicy
     require_eligibility: bool(r.require_eligibility, d.require_eligibility),
     require_eligibility_evidence: bool(r.require_eligibility_evidence, d.require_eligibility_evidence),
     eligibility_max_age_days: numOrNull(r.eligibility_max_age_days),
+    permitted_countries: list(r.permitted_countries),
+    paused_countries: list(r.paused_countries),
     adopted_on: text(r.adopted_on),
   };
 }
@@ -116,6 +145,8 @@ export function policyFromForm(fd: FormData, previous: QualificationPolicy | nul
     require_eligibility: on("require_eligibility"),
     require_eligibility_evidence: on("require_eligibility_evidence"),
     eligibility_max_age_days: eAge.v,
+    permitted_countries: lines("permitted_countries"),
+    paused_countries: lines("paused_countries"),
     adopted_on: previous?.adopted_on ?? new Date().toISOString().slice(0, 10),
   };
   if (policy.require_published_email && !policy.allow_inferred_email) {
@@ -141,6 +172,8 @@ export const POLICY_LABELS: Record<keyof QualificationPolicy, string> = {
   require_eligibility: "Documented eligibility assessment required",
   require_eligibility_evidence: "Supporting eligibility evidence required",
   eligibility_max_age_days: "Eligibility review period (days)",
+  permitted_countries: "Research geography: permitted countries",
+  paused_countries: "Research geography: paused countries",
   adopted_on: "Policy adopted",
 };
 

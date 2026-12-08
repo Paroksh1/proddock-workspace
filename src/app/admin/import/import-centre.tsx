@@ -610,7 +610,7 @@ function RowView({
         <td className="px-2 py-2">
           <input className={cx(inputCls, "w-[64px]")} value={scoreText} placeholder="—" aria-label={`Score, row ${n}`}
             onChange={(e) => setScore(e.target.value)} />
-          {rd.commercial !== "qualified" && <p className="mt-0.5 text-[11.5px] text-caution">{({ below_threshold: "Below threshold", unscored: "Not scored", no_threshold: "No threshold", not_matching: "Off-profile", incomplete: "Reason or evidence missing" } as const)[rd.commercial]}</p>}
+          {rd.commercial !== "qualified" && <p className="mt-0.5 text-[11.5px] text-caution">{({ below_threshold: "Below threshold", unscored: "Not scored", no_threshold: "No threshold", not_matching: "Off-profile", outside_geography: "Outside geography", incomplete: "Reason or evidence missing" } as const)[rd.commercial]}</p>}
         </td>
         <td className="max-w-[200px] px-2 py-2">
           {c0 ? <>

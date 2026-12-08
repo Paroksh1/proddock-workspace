@@ -396,7 +396,10 @@ export function emptyProspect(): ResearchProspect {
 }
 
 function contactV2(x: Record<string, unknown>): Pick<ResearchContact, "role_status" | "role_source" | "role_checked_on" | "email_type" | "email_discovery" | "verifications" | "eligibility"> {
-  const rv = obj(x.role_verification);
+  // Accepts the file shape (role_verification {...}) and the already-normalised shape (role_status, ...),
+  // because the server normalises rows a second time; without this the role check was silently dropped.
+  const rv = x.role_verification && typeof x.role_verification === "object"
+    ? obj(x.role_verification) : { status: x.role_status, source: x.role_source, checked_on: x.role_checked_on };
   const d = x.email_discovery === undefined || x.email_discovery === null ? null : obj(x.email_discovery);
   const verList = x.verifications ?? x.verification_records ?? (x.email_verification && typeof x.email_verification === "object" ? [x.email_verification] : []);
   return {

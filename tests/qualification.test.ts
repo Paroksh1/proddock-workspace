@@ -209,7 +209,7 @@ afterAll(async () => {
 describe("Gate A: final accepted prospects", () => {
   it("new campaigns adopt the standard policy; legacy campaigns are left unchanged", async () => {
     const [c] = await sql<{ p: Record<string, unknown> | null }[]>`select settings->'qualification_policy' as p from campaigns where id = ${A.campaign}`;
-    expect(c!.p).toMatchObject({ require_verification: true, require_eligibility: true, accepted_statuses: ["valid"], verification_max_age_days: null });
+    expect(c!.p).toMatchObject({ require_verification: true, require_eligibility: true, accepted_statuses: ["valid"], verification_max_age_days: 30 });
     const [l] = await sql<{ p: unknown }[]>`select settings->'qualification_policy' as p from campaigns where id = ${A.legacy}`;
     expect(l!.p).toBeNull();
   });
@@ -218,7 +218,7 @@ describe("Gate A: final accepted prospects", () => {
     actAs(ops);
     const file = researchFile([
       prospect("OK", [{ email: mail("OK") }]),                                                         // 3, 7
-      prospect("STALE", [{ email: mail("STALE"), v: { at: daysAgo(60) } }]),                          // used for 9–10
+      prospect("STALE", [{ email: mail("STALE"), v: { at: daysAgo(20) } }]),                          // used for 9–10 (fresh under the 30-day default)
       prospect("TEN", [{ email: mail("TEN"), v: { status: "invalid", result: "undeliverable" } }], 10), // 1
       prospect("NOELIG", [{ email: mail("NOELIG"), eligible: null }]),                                // 2
       prospect("CATCH", [{ email: mail("CATCH"), v: { status: "catch_all", result: "accept_all" } }]), // 4
@@ -346,7 +346,7 @@ describe("Gate B: outreach readiness", () => {
 
   it("9: a stale verification blocks outreach preparation; 10: a new qualifying result restores it", async () => {
     actAs(ops);
-    await setPolicy(A.campaign, { verification_max_age_days: 30 });
+    await setPolicy(A.campaign, { verification_max_age_days: 10 });
     const stale = await readiness(ids.STALE!);
     expect(stale.state).toBe("reverification_required");
     expect(stale.outreach_ok).toBe(false);
@@ -490,7 +490,7 @@ describe("Privacy, legacy records and context export", () => {
     expect(ex.ok, ex.error).toBe(true);
     const ctx = await asUser(ops.id, (tx) => buildResearchContext(tx as never, A.campaign, { history: true }));
     expect(ctx!.import_schema_version).toBe("2.0");
-    expect(ctx!.qualification_policy).toMatchObject({ adopted: true, verification_max_age_days: 30, require_eligibility: true });
+    expect(ctx!.qualification_policy).toMatchObject({ adopted: true, verification_max_age_days: 10, require_eligibility: true });
     expect(ctx!.exclusions.map((e) => e.organisation)).toContain(orgName("CUSTOMER"));
     expect(ctx!.suppressions.map((s) => s.email)).toContain(mail("BULK2"));
     expect(ctx!.rejected_history!.map((h) => h.organisation)).toContain(orgName("REJECTED"));

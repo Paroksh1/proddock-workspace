@@ -6,8 +6,8 @@
  */
 import { webUrl, type ResearchContact, type ResearchProspect, type TemplateInfo } from "./format";
 import type { QualificationPolicy } from "./policy";
-import { POLICY_DEFAULTS } from "./policy";
-import { reconcileVerification, type ReadinessState, type VerificationStatus } from "./verification";
+import { POLICY_DEFAULTS, geographyBlockReason, normJurisdiction } from "./policy";
+import { providerResultMeaning, reconcileVerification, type ReadinessState, type VerificationStatus } from "./verification";
 
 export interface ContactCheck {
   ok: boolean;
@@ -21,7 +21,7 @@ export interface PreviewReadiness {
   state: ReadinessState;
   reason: string | null;
   /** Commercial qualification (score against the threshold, target profile, evidence). */
-  commercial: "qualified" | "below_threshold" | "unscored" | "no_threshold" | "not_matching" | "incomplete";
+  commercial: "qualified" | "below_threshold" | "unscored" | "no_threshold" | "not_matching" | "incomplete" | "outside_geography";
   /** At least one contact with a complete, valid external verification that the policy accepts. */
   deliverable: boolean;
   /** The qualifying address (or the primary) has a complete documented eligibility assessment. */
@@ -41,6 +41,8 @@ export function checkContact(c: ResearchContact, pol: QualificationPolicy, now =
     ({ ok: false, code, reason, verification, verificationComplete: complete });
   if (!c.email) return fail("contact_unavailable", "No business email address.");
   if (c.role_status === "outdated") return fail("contact_unavailable", "The contact's role is no longer current.");
+  if (pol.require_relevant_contact && c.role_status !== "confirmed")
+    return fail("contact_unavailable", `The contact's current role is not confirmed (recorded as ${c.role_status ?? "not checked"}).`);
   if (c.email_type === "role_based" && !pol.allow_role_based) return fail("contact_unavailable", "Role-based addresses are not permitted.");
   const pub = c.email_discovery?.publication ?? null;
   if (pol.require_published_email && pub !== "published")
@@ -60,6 +62,15 @@ export function checkContact(c: ResearchContact, pol: QualificationPolicy, now =
     if (status === "requires_reverification") return fail("reverification_required", "Reverification requested.", status, true);
     if (status === "unverified") return fail("verification_incomplete", "Recorded as unverified.", status, true);
     if (status !== "valid") return fail("verification_failed", `Verification result: ${String(status).replace(/_/g, " ")}.`, status, true);
+    // A "valid" status must agree with everything else the provider reported (mirrors app.contact_readiness).
+    const adverse = (x: string | null | undefined) => { const m = providerResultMeaning(x ?? null); return m !== null && m !== "valid"; };
+    if (providerResultMeaning(v.provider_result) !== "valid") return fail("verification_failed", `Provider result "${v.provider_result}" does not mean deliverable.`, status, true);
+    if (v.catch_all) return fail("verification_failed", "The provider reported catch-all / accept-all.", status, true);
+    if (adverse(v.mailbox_status)) return fail("verification_failed", `Mailbox reported as "${v.mailbox_status}".`, status, true);
+    if (adverse(v.domain_status)) return fail("verification_failed", `Domain reported as "${v.domain_status}".`, status, true);
+    const roleFlag = (r: string) => ["role", "role_account", "role_based"].includes(r.trim().toLowerCase().replace(/[\s-]+/g, "_"));
+    const flag = v.risk_indicators.find((r) => adverse(r) && !(roleFlag(r) && pol.allow_role_based));
+    if (flag) return fail("verification_failed", `The provider flagged "${flag}".`, status, true);
     if (pol.approved_providers.length && !pol.approved_providers.map((x) => x.toLowerCase()).includes((v.provider ?? "").toLowerCase()))
       return fail("verification_failed", `${v.provider} is not an approved provider.`, status, true);
     if (pol.verification_max_age_days && Date.parse(v.verified_at!) < now - pol.verification_max_age_days * 86_400_000)
@@ -72,6 +83,10 @@ export function checkContact(c: ResearchContact, pol: QualificationPolicy, now =
     if (e.status !== "eligible") return fail("eligibility_review_required", `Eligibility is ${e.status.replace(/_/g, " ")}.`, status, complete);
     if (e.human_review_required || e.unresolved_concerns) return fail("eligibility_review_required", "Eligibility has unresolved concerns.", status, complete);
     if (!e.basis || !e.explanation || !e.assessed_on || !e.recipient_jurisdiction) return fail("eligibility_review_required", "Eligibility assessment is incomplete.", status, complete);
+    if (pol.recipient_jurisdictions.length && !pol.recipient_jurisdictions.map(normJurisdiction).includes(normJurisdiction(e.recipient_jurisdiction)))
+      return fail("eligibility_review_required", `Recipient jurisdiction ${e.recipient_jurisdiction} is not one this campaign permits.`, status, complete);
+    if (pol.sender_jurisdiction && normJurisdiction(e.sender_jurisdiction) !== normJurisdiction(pol.sender_jurisdiction))
+      return fail("eligibility_review_required", `The assessment's sender jurisdiction (${e.sender_jurisdiction ?? "not recorded"}) does not match the campaign's (${pol.sender_jurisdiction}).`, status, complete);
     if (pol.require_eligibility_evidence && e.source_urls.length === 0 && !e.evidence) return fail("eligibility_review_required", "Eligibility has no supporting evidence (add a source link).", status, complete);
     const today = new Date(now).toISOString().slice(0, 10);
     if (e.review_by && e.review_by < today) return fail("eligibility_review_required", "Eligibility review date has passed.", status, complete);
@@ -94,7 +109,10 @@ export function previewReadiness(p: ResearchProspect, policy: QualificationPolic
   const ownScale = p.score?.max != null && template && p.score.max !== template.max_score;
   const threshold = template && !ownScale ? template.threshold : minScore;
   const hasEvidence = p.sources.some((s) => s.title || webUrl(s.url).url);
-  if (pol.require_selection_evidence && (!p.opportunity.why_selected || !hasEvidence)) {
+  const geo = geographyBlockReason(pol, p.organisation.country);
+  if (geo) {
+    commercial = "outside_geography"; state = "qualification_failed"; reason = geo;
+  } else if (pol.require_selection_evidence && (!p.opportunity.why_selected || !hasEvidence)) {
     commercial = "incomplete"; state = "research_incomplete"; reason = "An evidence-backed reason for selection is required.";
   } else if (p.qualification.matches_target_profile === false) {
     commercial = "not_matching"; state = "qualification_failed"; reason = "Does not match the target customer profile.";

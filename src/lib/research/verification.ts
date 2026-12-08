@@ -160,6 +160,8 @@ export interface Readiness {
   verification_id: string | null;
   eligibility_id: string | null;
   threshold: number | null;
+  /** Conditions recorded on the qualifying eligibility assessment, to observe when sending. */
+  conditions?: string | null;
   flags: ("legacy_record" | "verification_not_documented" | "eligibility_not_recorded")[];
 }
 

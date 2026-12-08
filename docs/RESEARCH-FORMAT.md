@@ -126,11 +126,43 @@ campaign's minimum qualification score); it is not excluded, suppressed or do-no
 relevant contact's address** has a complete, current, valid external verification **and** an eligible
 documented assessment. Verification on one address and eligibility on another never combine.
 
+In detail, for that address:
+
+- **Contact.** The contact's current role is confirmed (`role_verification.status: "confirmed"`).
+  Probable, unconfirmed, outdated or unrecorded roles do not qualify when the campaign requires a
+  relevant contact (the standard policy does).
+- **Verification.** The latest record (by the provider's check time) is complete and `valid`, its
+  `provider_result` is a recognised deliverable result, and nothing else the provider reported
+  contradicts it: `catch_all: true`, a `mailbox_status` or `domain_status` that means undeliverable,
+  catch-all, unknown or risky, or a risk indicator such as `disposable` or `spam_trap` (role-account
+  flags are allowed where role-based addresses are). It is no older than the campaign's freshness
+  period: **30 days** in the standard policy.
+- **Eligibility.** The newest assessment **by assessment date** decides (an older assessment imported
+  later never overrides a newer one). It is `eligible`, complete, has evidence, has no unresolved
+  concerns, is for a recipient jurisdiction the campaign lists (when it lists any) and records the
+  campaign's sender jurisdiction (when one is set). `conditional` and `requires_review` block;
+  `conditions` on an eligible assessment are sending conditions and are shown with readiness and on
+  the Outreach Desk.
+- **Threshold.** The campaign's **current** scorecard threshold applies (same scoring scale);
+  earlier score assessments are kept as they were.
+- **Geography.** When the campaign lists countries for new research, or pauses countries, an
+  unpublished prospect from elsewhere (or with no country) is kept out of the batch at import and
+  refused at publication. Records already published are unaffected.
+
+Gate A also applies when a revised or corrected version of a published prospect is published.
+
 Ordinary outreach additionally needs the client's approval (where required), the email draft
 approval (where required), and that every condition is **still** true at the time: a stale
 verification, a later hard bounce, a new suppression or a lapsed assessment blocks it again. An
 outreach event that breaks a restriction can still be recorded, but only as an audited exception
 with a reason.
+
+Where the campaign requires email approval, each client-approved draft covers **one message to one
+recipient**: the recorded send must link that approved draft, go to the recipient named in it, and
+carry the approved subject and body (whitespace aside). A draft becomes `used` once sent; a
+follow-up needs its own approved draft. A submitted or approved draft cannot be edited or deleted:
+save a new version instead. Every initial email and follow-up must record the recipient address.
+What actually happened outside the CRM is still recorded, as an audited exception.
 
 ## Spreadsheets and documents
 
@@ -155,8 +187,8 @@ Rules:
 2. Only include facts found in your sources. Never invent, guess or construct names, email addresses, phone numbers, dates, figures, URLs, provider results or eligibility conclusions. Unknown means null.
 3. Use only business contact details. Never collect personal email addresses or private contact information.
 4. Contacts: name a person only if a source names them; otherwise set "name" to null and give "job_title" or the department. Record how each email was obtained in "email_discovery" and whether it is publicly published or provider-inferred. These are different things: do not call an inferred address published.
-5. Verification: record each external verification you actually performed in "verifications" for that exact address, with the provider, the provider's own result word for word, the normalised status and the time the provider checked it. Catch-all, unknown, risky and unavailable are NOT successful. Never copy a verification from one address to another.
-6. Eligibility: record a documented outreach eligibility assessment for the same address: recipient and sender jurisdiction, framework, basis, explanation, sources and date. Use "conditional" or "requires_review" whenever anything is outstanding, and say what in "unresolved_concerns". A published business email or a valid verification does not by itself make outreach eligible.
+5. Verification: record each external verification you actually performed in "verifications" for that exact address, with the provider, the provider's own result word for word, the normalised status and the time the provider checked it. Catch-all, unknown, risky and unavailable are NOT successful. A "valid" status is refused when anything else the provider reported contradicts it (catch-all domain, a mailbox or domain status that is not deliverable, or a risk indicator such as disposable or spam trap): record those fields exactly as reported. Never copy a verification from one address to another.
+6. Eligibility: record a documented outreach eligibility assessment for the same address: recipient and sender jurisdiction, framework, basis, explanation, sources and date. Use "conditional" or "requires_review" whenever anything is outstanding, and say what in "unresolved_concerns". Use "conditions" only for conditions that apply when sending (e.g. include an opt-out). A published business email or a valid verification does not by itself make outreach eligible.
 7. Acceptance conditions for this campaign. A prospect is accepted only when: it matches the target profile ("qualification.matches_target_profile": true); its score meets the threshold (6); it has a specific, evidence-backed reason for selection; and at least one relevant contact's address has both a successful verification and an eligible assessment. Policy:
    - Successful external verification required: yes (only a valid / deliverable provider result counts).
    - Role-based business addresses: permitted when relevant and verified.
@@ -164,7 +196,8 @@ Rules:
    - Verification freshness: at most 30 days old.
    - Any verification provider is accepted.
    - Documented outreach eligibility assessment required: yes, for the same address that was verified, with supporting evidence.
-   - Sender jurisdiction: India. Target recipient jurisdictions: United Kingdom.
+   - Relevant contact required: yes; the contact's current role must be confirmed (role_verification.status "confirmed" with a source and date).
+   - Sender jurisdiction: India (the assessment must record the same sender jurisdiction). Target recipient jurisdictions: United Kingdom only.
 8. Score each prospect against these criteria only:
    - "<criterion 1>" (+3)
    - "<criterion 2>" (+3)
@@ -711,6 +744,8 @@ researched and earlier rejections (so they are not researched again). The export
     "require_eligibility": true,
     "require_eligibility_evidence": true,
     "eligibility_max_age_days": null,
+    "permitted_countries": [],
+    "paused_countries": [],
     "adopted": true
   },
   "approvals": {
@@ -818,6 +853,8 @@ Fit v2, maximum 10, threshold 6
 - Approved providers: any
 - Documented eligibility assessment required: yes (with evidence)
 - Sender jurisdiction: India; recipient jurisdictions: United Kingdom
+- Confirmed current contact role required: yes
+- Research geography: any country
 
 ## Approvals
 - Prospect approval required: yes
@@ -844,7 +881,6 @@ Competitors:
 
 ## Rejected earlier (1)
 - Example Small Builders (example.net) — Below commercial threshold, 2026-12-01, do not revisit
-
 ````
 
 ## Backward compatibility

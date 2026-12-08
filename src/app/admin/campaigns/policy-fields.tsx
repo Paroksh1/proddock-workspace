@@ -49,7 +49,7 @@ export function PolicyFields({ policy, isNew }: { policy: QualificationPolicy | 
               <div className="grid gap-2 pt-1 sm:grid-cols-2">
                 <div><label className="label" htmlFor="qp-age">Verification freshness (days)</label>
                   <input id="qp-age" name="qp.verification_max_age_days" type="number" min={1} max={3650} defaultValue={p.verification_max_age_days ?? ""} className="field" placeholder="Not set" />
-                  <p className="hint">ProdDock&apos;s choice, not a legal rule. Left blank, age is not checked and the gap is shown.</p></div>
+                  <p className="hint">The standard policy uses 30 days. ProdDock&apos;s choice, not a legal rule; left blank, age is not checked and the gap is shown.</p></div>
                 <div><label className="label" htmlFor="qp-prov">Approved providers</label>
                   <textarea id="qp-prov" name="qp.approved_providers" rows={2} defaultValue={p.approved_providers.join("\n")} className="field" placeholder="Any provider" />
                   <p className="hint">One per line, e.g. ZeroBounce. Blank accepts any.</p></div>
@@ -64,7 +64,16 @@ export function PolicyFields({ policy, isNew }: { policy: QualificationPolicy | 
                 <div><label className="label" htmlFor="qp-erev">Eligibility review period (days)</label><input id="qp-erev" name="qp.eligibility_max_age_days" type="number" min={1} max={3650} defaultValue={p.eligibility_max_age_days ?? ""} className="field" placeholder="Not set" /></div>
               </div>
               <div><label className="label" htmlFor="qp-rec">Target recipient jurisdictions</label><textarea id="qp-rec" name="qp.recipient_jurisdictions" rows={2} defaultValue={p.recipient_jurisdictions.join("\n")} className="field" placeholder="One per line, e.g. India, United Arab Emirates" /></div>
+              <p className="hint">When recipient jurisdictions are listed, an assessment for any other jurisdiction does not qualify. When a sender jurisdiction is set, the assessment must record the same one.</p>
               <div><label className="label" htmlFor="qp-res">Campaign-specific restrictions</label><textarea id="qp-res" name="qp.campaign_restrictions" rows={2} defaultValue={p.campaign_restrictions ?? ""} className="field" placeholder="e.g. no outreach to public-sector bodies" /></div>
+            </fieldset>
+            <fieldset className="space-y-1.5">
+              <legend className="mb-1 text-[12.5px] font-semibold uppercase tracking-wide text-mute">Research geography</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div><label className="label" htmlFor="qp-geo">Countries for new research</label><textarea id="qp-geo" name="qp.permitted_countries" rows={2} defaultValue={p.permitted_countries.join("\n")} className="field" placeholder="Any country" /></div>
+                <div><label className="label" htmlFor="qp-paused">Paused countries</label><textarea id="qp-paused" name="qp.paused_countries" rows={2} defaultValue={p.paused_countries.join("\n")} className="field" placeholder="None" /></div>
+              </div>
+              <p className="hint">One per line. Applies to new research at import and publication; records already published are kept as they are.</p>
             </fieldset>
             <fieldset className="space-y-1.5 text-[13px]">
               <legend className="mb-1 text-[12.5px] font-semibold uppercase tracking-wide text-mute">Approvals and exclusions</legend>

@@ -195,7 +195,10 @@ async function recordOne(
     await tx`update prospects set next_action_on = ${occurredAt.toISOString().slice(0, 10)}, next_action = coalesce(${d.nextAction}, 'Send initial email (scheduled externally)') where id = ${d.prospectId}`;
   }
   if (d.draftId && (d.kind === "initial" || d.kind === "follow_up")) {
-    await tx`update outreach_drafts set status = 'used' where id = ${d.draftId} and status in ('approved', 'draft')`;
+    // Only a draft that was actually approved becomes "used" (or, where the campaign has no message approval, a plain draft).
+    await tx`update outreach_drafts d set status = 'used' from campaigns c
+             where d.id = ${d.draftId} and c.id = ${pr.campaign_id}
+               and (d.status = 'approved' or (d.status = 'draft' and not c.message_approval_required))`;
   }
   const label = { initial: "an initial email", follow_up: `follow-up ${followNo}`, scheduled: "a scheduled send", delivery_failed: "a delivery failure", status_update: "a status update", note: "an internal note" }[d.kind];
   const clientVisible = d.kind !== "note" && d.kind !== "status_update";
@@ -301,8 +304,8 @@ export async function bulkRecordOutreach(input: z.input<typeof bulkSchema>): Pro
           continue;
         }
         const row = perRow.get(id);
-        const [draft] = await tx<{ id: string; contact_id: string | null; recipient_name: string | null; recipient_email: string | null; sender_email: string | null; subject: string | null; body: string }[]>`
-          select id, contact_id, recipient_name, recipient_email, sender_email, subject, body from outreach_drafts
+        const [draft] = await tx<{ id: string; status: string; contact_id: string | null; recipient_name: string | null; recipient_email: string | null; sender_email: string | null; subject: string | null; body: string }[]>`
+          select id, status, contact_id, recipient_name, recipient_email, sender_email, subject, body from outreach_drafts
           where prospect_id = ${id} and status in ('approved', 'draft', 'used')
           order by case status when 'approved' then 0 when 'draft' then 1 else 2 end, version desc limit 1`;
         let recipientEmail = row?.recipientEmail ?? draft?.recipient_email ?? null;
@@ -329,13 +332,20 @@ export async function bulkRecordOutreach(input: z.input<typeof bulkSchema>): Pro
         const body = row?.body ?? (useDraft ? draft!.body : null);
         const subject = row?.subject ?? (useDraft ? draft!.subject : null);
         if (!body && (d.kind === "initial" || d.kind === "follow_up")) withoutBody++;
-        await recordOne(tx, user.id, {
-          prospectId: id, kind: d.kind, contactId: contactId ?? undefined, draftId: useDraft ? draft!.id : undefined, recipientName,
+        // An approved draft is always linked, so the database can check the message against what the client approved.
+        const linkDraft = draft && (useDraft || draft.status === "approved") ? draft.id : undefined;
+        const kind = d.kind;
+        const refused = await tx.savepoint(async (sp) => { await recordOne(sp, user.id, {
+          prospectId: id, kind, contactId: contactId ?? undefined, draftId: linkDraft, recipientName,
           recipientEmail, senderEmail: d.senderEmail ?? draft?.sender_email ?? null, subject, body, occurredAt: d.occurredAt,
           followUpNumber: d.kind === "follow_up" ? d.followUpNumber : undefined, nextAction: null,
           nextFollowUpOn: d.nextFollowUpOn, internalNotes: "Recorded through a bulk update.", statusTarget: undefined,
           isException: undefined, exceptionReason: null, bounceType: d.kind === "delivery_failed" ? d.bounceType ?? "unknown" : undefined,
-        }, at);
+        }, at); return null; }).catch((e: unknown) => {
+          if (e instanceof Error && /OUTREACH_BLOCKED/.test(e.message)) return dbErrorMessage(e);
+          throw e;
+        });
+        if (refused) { blocked.push({ name: pr.organisation_name, reason: refused }); continue; }
         done++;
       }
     });

@@ -184,6 +184,12 @@ sample data removed.
 4. Use **Preview client portal** to check what they will see before sharing the link
    `https://<your-domain>/c/<portal-address>`.
 
+5. **Reviewed policy changes from the command line** (e.g. adopting the standard policy on an older
+   campaign): `npx tsx scripts/campaign-policy.ts --campaign <id> --as <staff email> --patch <file.json>
+   --note "Why" [--expect-version N]` prints the before/after policy; add `--apply` to record it as a new
+   settings version with the change author and an audit event. It targets whichever database
+   `DATABASE_URL` points to.
+
 Full step-by-step instructions: [docs/USER-GUIDE.md](docs/USER-GUIDE.md). The research format,
 the exact Claude prompt and the JSON schema: [docs/RESEARCH-FORMAT.md](docs/RESEARCH-FORMAT.md).
 
@@ -198,7 +204,7 @@ Results from the latest run, against the production build (`npm run build`, serv
 | `npm run typecheck` | Passes, no errors |
 | `npm run lint` | Passes, no errors or warnings |
 | `npm run build` | Succeeds |
-| `npm test` | **63 of 63 passed**: scenario tests (Scenarios A–L), import and admin-workflow tests, unit tests, and 20 qualification tests covering the 24 required acceptance scenarios |
+| `npm test` | **84 of 84 passed**: scenario tests (Scenarios A–L), import and admin-workflow tests, unit tests, 20 qualification tests covering the 24 required acceptance scenarios, and 21 review regression tests (`tests/review.test.ts`, see `docs/REVIEW-FINDINGS.md`) |
 
 The scenario tests run the app's real server actions against the local database with row-level
 security on, as generated test users, and delete everything they create. They cover:

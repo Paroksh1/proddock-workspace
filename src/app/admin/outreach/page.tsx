@@ -55,9 +55,9 @@ export default async function OutreachDesk({ searchParams }: { searchParams: Pro
         (select v.status || coalesce(' · ' || v.provider, '') || coalesce(' · ' || to_char(v.verified_at at time zone 'UTC', 'YYYY-MM-DD'), '')
            from prospect_contacts pc join email_verifications v on v.prospect_id = p.id and v.email_normalized = pc.email_normalized
            where pc.prospect_id = p.id order by pc.is_primary desc, pc.sort, v.verified_at desc nulls last limit 1) as verification,
-        (select a.status || coalesce(' · ' || a.recipient_jurisdiction, '')
+        (select a.status || coalesce(' · ' || a.recipient_jurisdiction, '') || coalesce(' · conditions: ' || nullif(trim(a.conditions), ''), '')
            from prospect_contacts pc join eligibility_assessments a on a.prospect_id = p.id and a.email_normalized = pc.email_normalized
-           where pc.prospect_id = p.id order by pc.is_primary desc, pc.sort, a.recorded_at desc limit 1) as eligibility,
+           where pc.prospect_id = p.id order by pc.is_primary desc, pc.sort, a.assessed_on desc nulls last, a.recorded_at desc limit 1) as eligibility,
         c.settings ? 'qualification_policy' as policy
       ${baseSql.replace("cross join lateral", `left join lateral (select d.status, d.subject, d.body from outreach_drafts d where d.prospect_id = p.id and d.status <> 'superseded'
           order by case d.status when 'approved' then 0 when 'draft' then 1 else 2 end, d.version desc limit 1) dr on true

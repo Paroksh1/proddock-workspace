@@ -117,6 +117,8 @@ export function contextMarkdown(x: ResearchContext): string {
       `- Approved providers: ${p.approved_providers.join(", ") || "any"}`,
       `- Documented eligibility assessment required: ${p.require_eligibility ? "yes" : "no"}${p.require_eligibility_evidence ? " (with evidence)" : ""}`,
       `- Sender jurisdiction: ${p.sender_jurisdiction ?? "not recorded"}; recipient jurisdictions: ${p.recipient_jurisdictions.join(", ") || "not recorded"}`,
+      `- Confirmed current contact role required: ${p.require_relevant_contact ? "yes" : "no"}`,
+      `- Research geography: ${p.permitted_countries.length ? p.permitted_countries.join(", ") : "any country"}${p.paused_countries.length ? `; paused for new research: ${p.paused_countries.join(", ")}` : ""}`,
       p.campaign_restrictions ? `- Restrictions: ${p.campaign_restrictions}` : null,
     ].filter(Boolean).join("\n")
     : `- ${p.note}`;
