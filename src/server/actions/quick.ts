@@ -5,7 +5,7 @@ import { asUser, dbErrorMessage, type Tx } from "@/lib/db";
 import { ymdInTz } from "@/lib/format";
 import type { ActionResult } from "@/lib/action";
 import { prospectSchema, firstZodError, zodFieldErrors, type ProspectInput } from "@/lib/schemas";
-import { emptyProspect, isEmail, toProspectInput, webUrl, type TemplateInfo } from "@/lib/research/format";
+import { CONTACT_V2_EMPTY, SOURCE_V2_DEFAULT, emptyProspect, isEmail, toProspectInput, webUrl, type TemplateInfo } from "@/lib/research/format";
 import { findDuplicates, persistProspect } from "@/server/prospect-store";
 import { loadProspectValues } from "@/app/admin/prospects/form-data";
 import type { DuplicateMatch } from "./prospects";
@@ -151,9 +151,9 @@ export async function quickSaveProspect(q: QuickProspect): Promise<ActionResult<
         p.opportunity = { ...p.opportunity, project_name: t(q.opportunity), details: t(q.details), why_selected: t(q.why_selected) };
         p.outreach = { ...p.outreach, suggested_approach: t(q.suggested_approach) };
         if (t(q.contact_name) || t(q.contact_title) || email) {
-          p.contacts = [{ name: t(q.contact_name), job_title: t(q.contact_title), department: null, email, verification: email ? "unverified" : "email_unavailable", profile_url: null, phone: null, source: null, notes: null, primary: true }];
+          p.contacts = [{ name: t(q.contact_name), job_title: t(q.contact_title), department: null, email, verification: email ? "unverified" : "email_unavailable", profile_url: null, phone: null, source: null, notes: null, primary: true, ...CONTACT_V2_EMPTY }];
         }
-        if (t(q.source_title) || t(q.source_url)) p.sources = [{ title: t(q.source_title), publication: null, url: t(q.source_url), published_on: null, accessed_on: null, finding: null, reliability: null }];
+        if (t(q.source_title) || t(q.source_url)) p.sources = [{ title: t(q.source_title), publication: null, url: t(q.source_url), published_on: null, accessed_on: null, finding: null, reliability: null, ...SOURCE_V2_DEFAULT }];
         if (score) p.score = { total: score.total, max: score.max, breakdown: [], note: null };
         p.internal_notes = t(q.note);
         input = {

@@ -9,7 +9,8 @@ import { OutreachTable, type OutreachRow } from "./outreach-table";
 export const metadata = { title: "Outreach Desk" };
 
 const VIEWS: Record<string, { label: string; where: string }> = {
-  ready: { label: "Ready", where: "approval_ok and p.outreach_status in ('not_contacted','ready')" },
+  ready: { label: "Ready", where: "approval_ok and p.outreach_status in ('not_contacted','ready') and app.outreach_block_reason(p, 'ready') is null" },
+  blocked: { label: "Approved but blocked", where: "approval_ok and p.outreach_status in ('not_contacted','ready','message_prepared') and app.outreach_block_reason(p, 'ready') is not null" },
   prep: { label: "Message prepared", where: "p.outreach_status = 'message_prepared'" },
   scheduled: { label: "Scheduled", where: "p.outreach_status = 'scheduled'" },
   initial: { label: "Initial sent", where: "p.outreach_status = 'initial_sent'" },
@@ -50,7 +51,14 @@ export default async function OutreachDesk({ searchParams }: { searchParams: Pro
         array(select lower(pc.email) from prospect_contacts pc where pc.prospect_id = p.id and pc.email is not null) as emails,
         (select count(*) from outreach_events e where e.prospect_id = p.id and e.kind = 'follow_up')::int as follow_ups,
         dr.status as draft_status, dr.subject as draft_subject, dr.body as draft_body,
-        app.outreach_block_reason(p, 'ready') as block_reason
+        app.outreach_block_reason(p, 'ready') as block_reason,
+        (select v.status || coalesce(' · ' || v.provider, '') || coalesce(' · ' || to_char(v.verified_at at time zone 'UTC', 'YYYY-MM-DD'), '')
+           from prospect_contacts pc join email_verifications v on v.prospect_id = p.id and v.email_normalized = pc.email_normalized
+           where pc.prospect_id = p.id order by pc.is_primary desc, pc.sort, v.verified_at desc nulls last limit 1) as verification,
+        (select a.status || coalesce(' · ' || a.recipient_jurisdiction, '')
+           from prospect_contacts pc join eligibility_assessments a on a.prospect_id = p.id and a.email_normalized = pc.email_normalized
+           where pc.prospect_id = p.id order by pc.is_primary desc, pc.sort, a.recorded_at desc limit 1) as eligibility,
+        c.settings ? 'qualification_policy' as policy
       ${baseSql.replace("cross join lateral", `left join lateral (select d.status, d.subject, d.body from outreach_drafts d where d.prospect_id = p.id and d.status <> 'superseded'
           order by case d.status when 'approved' then 0 when 'draft' then 1 else 2 end, d.version desc limit 1) dr on true
       cross join lateral`)} and ${fix(VIEWS[view]!.where)}
@@ -68,7 +76,8 @@ export default async function OutreachDesk({ searchParams }: { searchParams: Pro
         client="Sent emails, follow-ups and replies appear in the client's Conversations and activity. Internal notes and exceptions stay private."
         visibility="published"
       >
-        Prospects that are not approved, are excluded or marked do not contact are skipped. To send messages written elsewhere, use Import messages: JSON or CSV with prospect_id (or email / organisation), subject and body.
+        Prospects that are not approved, are excluded, suppressed or marked do not contact are skipped. Where the campaign has adopted the qualification policy, the primary
+        address also needs a current valid external verification and a documented eligibility assessment; the &quot;Approved but blocked&quot; view lists what is missing. To send messages written elsewhere, use Import messages: JSON or CSV with prospect_id (or email / organisation), subject and body.
       </PageHelp>
       <form method="get" className="mb-3 flex gap-2">
         <input type="hidden" name="view" value={view} />

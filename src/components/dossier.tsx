@@ -6,6 +6,52 @@ import { Pill, StatusPill, ExternalLink, cx } from "@/components/ui";
 import { VERIFICATION_STATUS, EVIDENCE_RELIABILITY, FINDING_BASIS, PRIORITY, CONFIDENCE, toneOf, labelOf } from "@/lib/labels";
 import { formatDate, formatScore, safeUrl } from "@/lib/format";
 import { InfoTip } from "@/components/client/info-tip";
+import { VERIFICATION_LABEL, ELIGIBILITY_LABEL, type VerificationStatus, type EligibilityStatus } from "@/lib/research/verification";
+
+const PUBLICATION_LABEL: Record<string, string> = {
+  published: "Publicly published business address",
+  inferred: "Address inferred by the verification provider",
+  other_approved: "Address found by another approved method",
+};
+
+/** Verification and eligibility lines for one contact, in the agreed client wording. */
+function ContactAssurance({ c }: { c: Snapshot["contacts"][number] }) {
+  if (!c.email) return null;
+  const legacy = c.verification === undefined;
+  const v = c.verification;
+  const e = c.eligibility;
+  return (
+    <div className="mt-1.5 space-y-0.5 text-[12.5px] text-ink-2">
+      {v ? (
+        <p>
+          External verification recorded: <span className="font-medium">{VERIFICATION_LABEL[v.status as VerificationStatus] ?? v.status}</span>
+          {v.provider ? ` · ${v.provider}` : ""}{v.verified_at ? ` · ${formatDate(v.verified_at.slice(0, 10))}` : ""}
+          {v.origin === "delivery_failure" ? " · recorded from a delivery failure" : ""}
+          {v.illustrative && <Pill tone="muted" className="ml-1">Illustrative</Pill>}
+        </p>
+      ) : (
+        <p className="text-mute">External verification not documented{legacy ? " (researched before verification records were kept)" : ""}.</p>
+      )}
+      {(c.email_type || c.email_publication) && (
+        <p className="text-mute">
+          {c.email_type === "role_based" ? "Role-based business address" : c.email_type === "named" ? "Named business address" : null}
+          {c.email_type && c.email_publication ? " · " : ""}
+          {c.email_publication ? PUBLICATION_LABEL[c.email_publication] : null}
+          {safeUrl(c.email_source_url ?? null) && <> · <ExternalLink href={safeUrl(c.email_source_url ?? null)}>Where it is published</ExternalLink></>}
+        </p>
+      )}
+      {e ? (
+        <p>
+          Documented outreach eligibility assessment: <span className="font-medium">{ELIGIBILITY_LABEL[e.status as EligibilityStatus] ?? e.status}</span>
+          {[e.framework, e.recipient_jurisdiction].filter(Boolean).length ? ` (${[e.framework, e.recipient_jurisdiction].filter(Boolean).join(", ")})` : ""}
+          {e.assessed_on ? ` · assessed ${formatDate(e.assessed_on)}` : ""}
+          {e.illustrative && <Pill tone="muted" className="ml-1">Illustrative</Pill>}
+          {e.summary && <span className="block text-mute">{e.summary}</span>}
+        </p>
+      ) : !legacy ? <p className="text-mute">Outreach eligibility assessment not recorded.</p> : null}
+    </div>
+  );
+}
 
 function Block({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   return (
@@ -108,16 +154,20 @@ export function ContactsList({ contacts, compact }: { contacts: Snapshot["contac
             ) : (
               <span className="text-faint">No email recorded</span>
             )}
-            <StatusPill map={VERIFICATION_STATUS} value={c.verification_status} />
+            {c.verification === undefined && c.email && c.verification_status === "role_based" && <StatusPill map={VERIFICATION_STATUS} value={c.verification_status} />}
             {c.phone && <span className="inline-flex items-center gap-1"><Phone aria-hidden className="h-3.5 w-3.5 text-faint" />{c.phone}</span>}
             {safeUrl(c.profile_url) && <ExternalLink href={safeUrl(c.profile_url)}>Professional profile</ExternalLink>}
           </div>
+          {!compact && <ContactAssurance c={c} />}
+          {compact && c.email && (c.verification
+            ? <p className="mt-1 text-[12px] text-mute">External verification recorded: {VERIFICATION_LABEL[c.verification.status as VerificationStatus] ?? c.verification.status}{c.verification.verified_at ? `, ${formatDate(c.verification.verified_at.slice(0, 10))}` : ""}</p>
+            : <p className="mt-1 text-[12px] text-faint">External verification not documented</p>)}
           {!compact && c.relevance && <p className="mt-1.5 text-[13px] text-mute">{c.relevance}</p>}
-          {!compact && (c.source || c.last_verified_on) && (
+          {!compact && (c.source || (c.last_verified_on && c.verification === undefined)) && (
             <p className="mt-1 text-[12px] text-faint">
               {c.source && <>Source: {c.source}</>}
-              {c.source && c.last_verified_on && " · "}
-              {c.last_verified_on && <>Last verified {formatDate(c.last_verified_on)}</>}
+              {c.source && c.last_verified_on && c.verification === undefined && " · "}
+              {c.last_verified_on && c.verification === undefined && <>Last checked {formatDate(c.last_verified_on)}</>}
             </p>
           )}
         </li>
@@ -238,6 +288,12 @@ export function DossierBody({ s, attachmentHref }: { s: Snapshot; attachmentHref
       {r.relevance && (
         <Block title="Why ProdDock selected this prospect">
           <Prose text={r.relevance} />
+        </Block>
+      )}
+
+      {r.qualification_reasoning && (
+        <Block title="How it meets your target profile">
+          <Prose text={r.qualification_reasoning} />
         </Block>
       )}
 

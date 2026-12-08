@@ -121,7 +121,30 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         exists (select 1 from approval_decisions d join profiles pr on pr.id = d.decided_by where pr.global_role = 'client' and app.is_workspace_staff(d.workspace_id)) as decisions,
         exists (select 1 from outreach_events where kind = 'initial' and app.is_workspace_staff(workspace_id)) as outreach,
         exists (select 1 from reports where status = 'published' and app.is_workspace_staff(workspace_id)) as report`;
-    return { campaigns, camp, m: m!, batches, reports, changes, followups, replies, meetings, contacted, openBatches, steps: steps! };
+    // Qualification indicators: only campaigns that adopted the policy, only prospects still in play.
+    const qual = await tx<{ state: string; n: number; outreach_blocked: number }[]>`
+      select r->>'state' as state, count(*)::int as n,
+             count(*) filter (where (p.approval_status = 'approved' or (p.approval_status = 'not_required' and not c.approval_required))
+                              and p.outreach_status in ('not_contacted', 'message_prepared', 'ready')
+                              and app.outreach_block_reason(p, 'ready') is not null)::int as outreach_blocked
+      from prospects p join campaigns c on c.id = p.campaign_id
+      cross join lateral app.prospect_readiness(p.id) r
+      where p.archived_at is null and c.archived_at is null and c.status = 'active' and c.settings ? 'qualification_policy'
+        and app.is_workspace_staff(p.workspace_id)
+        and (${ws}::uuid is null or p.workspace_id = ${ws}) and (${camp}::uuid is null or p.campaign_id = ${camp})
+        and p.outcome not in ('meeting_booked', 'meeting_completed', 'closed_won', 'closed_lost', 'not_interested', 'do_not_contact')
+      group by 1`;
+    const [extra] = await tx<{ held_back: number; bounces_7d: number; suppressions_7d: number }[]>`
+      select
+        (select count(*) from prospects p where p.archived_at is null and p.batch_id is null and p.current_version_id is null
+           and p.research_model = 'current' and app.is_workspace_staff(p.workspace_id)
+           and (${ws}::uuid is null or p.workspace_id = ${ws}) and (${camp}::uuid is null or p.campaign_id = ${camp}))::int as held_back,
+        (select count(*) from email_verifications v join prospects p on p.id = v.prospect_id where v.origin = 'delivery_failure' and v.recorded_at > now() - interval '7 days'
+           and app.is_workspace_staff(v.workspace_id)
+           and (${ws}::uuid is null or v.workspace_id = ${ws}) and (${camp}::uuid is null or p.campaign_id = ${camp}))::int as bounces_7d,
+        (select count(*) from exclusions e where e.is_suppression and e.lifted_at is null and e.added_at > now() - interval '7 days'
+           and app.is_workspace_staff(e.workspace_id) and (${ws}::uuid is null or e.workspace_id = ${ws}))::int as suppressions_7d`;
+    return { qual, extra: extra!, campaigns, camp, m: m!, batches, reports, changes, followups, replies, meetings, contacted, openBatches, steps: steps! };
   });
 
   const { m, camp } = data;
@@ -134,6 +157,10 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   const todaysBatch = data.batches[0] ?? null;
   const campQs = (extra = "") => `${camp ? `campaign=${camp}` : ""}${extra}`;
   const s = data.steps;
+  const qn = (...states: string[]) => data.qual.filter((x) => states.includes(x.state)).reduce((a, x) => a + x.n, 0);
+  const qualOn = data.qual.length > 0;
+  const outreachBlocked = data.qual.reduce((a, x) => a + x.outreach_blocked, 0);
+  const qHref = (state?: string) => `/admin/qualification?${campQs(state ? `&state=${state}` : "")}`;
 
   return (
     <>
@@ -203,6 +230,22 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
             <Stat label="Upcoming meetings (14 days)" value={m.meetings} href="/admin/meetings" />
             <Stat label="Daily update" value={reportStatus} href={`/admin/reports/today${camp ? `?campaign=${camp}` : ""}`} />
           </StatGrid>
+
+          {qualOn && (
+            <>
+              <h2 className="eyebrow mb-2 mt-6">Qualification and verification</h2>
+              <StatGrid cols={4}>
+                <Stat label="Research or qualification incomplete" value={qn("research_incomplete", "qualification_failed")} href={qHref("research_incomplete")} />
+                <Stat label="Contact or verification needed" value={qn("contact_unavailable", "verification_incomplete", "verification_failed")} href={qHref("verification_incomplete")} emphasis={qn("contact_unavailable", "verification_incomplete", "verification_failed") > 0} />
+                <Stat label="Re-verification due" value={qn("reverification_required")} href={qHref("reverification_required")} emphasis={qn("reverification_required") > 0} />
+                <Stat label="Eligibility review required" value={qn("eligibility_review_required")} href={qHref("eligibility_review_required")} emphasis={qn("eligibility_review_required") > 0} />
+                <Stat label="Approved but blocked from outreach" value={outreachBlocked} hint="verification, eligibility or suppression" href={`/admin/outreach?view=blocked&${campQs()}`} emphasis={outreachBlocked > 0} />
+                <Stat label="Kept out of batches for correction" value={data.extra.held_back} href={qHref()} />
+                <Stat label="Hard bounces (7 days)" value={data.extra.bounces_7d} href={qHref("verification_failed")} />
+                <Stat label="New suppressions (7 days)" value={data.extra.suppressions_7d} href="/admin/clients" />
+              </StatGrid>
+            </>
+          )}
 
           <div className="mt-6 grid gap-5 lg:grid-cols-2">
             <Section title="Open research batches" description="Drafts waiting to be reviewed and published." actions={<Link className="text-[13px] underline" href="/admin/batches">All batches</Link>}>

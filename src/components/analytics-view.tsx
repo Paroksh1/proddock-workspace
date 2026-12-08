@@ -28,6 +28,13 @@ const ALL_METRICS = [
   { key: "delivery_failed", label: "Delivery failures", tip: "Emails recorded as undelivered. Never counted as contact or response." },
 ];
 
+const GROUP_KEYS = {
+  research: ["researched", "published"],
+  approvals: ["approved", "rejected", "on_hold", "changes_requested"],
+  outreach: ["contacted", "initial_sent", "follow_ups_sent", "responded", "positive", "delivery_failed", "qualified_opportunities", "meetings_booked", "meetings_completed"],
+} as const;
+const pick = (keys: readonly string[]) => ALL_METRICS.filter((m) => keys.includes(m.key));
+
 interface Row { key: string; published: number; approved: number; rejected: number; contacted: number; replied: number; positive: number }
 
 /**
@@ -90,7 +97,19 @@ export async function AnalyticsView({ userId, ws, campaigns, sp, path }: {
     const options = await tx<{ categories: string[] | null; countries: string[] | null }[]>`
       select array_agg(distinct category) filter (where category is not null) as categories, array_agg(distinct country) filter (where country is not null) as countries
       from client_prospects where workspace_id = ${ws.id}`;
-    return { m: mr!.m, daily, breakdown, reasons, opts: options[0]! };
+    // Research quality: from the assurance stored on each published version (nothing estimated).
+    const [quality] = await tx<{ published: number; recorded: number; threshold: number; deliverable: number; eligibility: number }[]>`
+      select count(*)::int as published,
+        count(*) filter (where cp.assurance is not null)::int as recorded,
+        count(*) filter (where (cp.assurance->>'meets_threshold')::boolean)::int as threshold,
+        count(*) filter (where (cp.assurance->>'deliverable_contact')::boolean)::int as deliverable,
+        count(*) filter (where (cp.assurance->>'eligibility_documented')::boolean)::int as eligibility
+      from client_prospects cp
+      where cp.workspace_id = ${ws.id} and (${cid}::uuid is null or cp.campaign_id = ${cid})
+        and cp.first_published_at >= ${range.from.toISOString()}::timestamptz and cp.first_published_at < ${range.to.toISOString()}::timestamptz
+        and (${filters.category ?? null}::text is null or cp.category = ${filters.category ?? null})
+        and (${filters.country ?? null}::text is null or cp.country = ${filters.country ?? null})`;
+    return { m: mr!.m, daily, breakdown, reasons, opts: options[0]!, quality: quality! };
   });
 
   // Bucket the daily series (by week when the period is long).
@@ -163,7 +182,19 @@ export async function AnalyticsView({ userId, ws, campaigns, sp, path }: {
         <Section><EmptyState title="No campaign yet." /></Section>
       ) : (
         <>
-          <MetricTiles m={m} keys={ALL_METRICS} cols={5} />
+          <h2 className="eyebrow">Research quality</h2>
+          <MetricTiles m={m} keys={pick(GROUP_KEYS.research)} cols={5} />
+          {data.quality.published > 0 && (
+            <p className="-mt-2 text-[12.5px] text-mute">
+              Of {data.quality.published} prospects first published in the period: {data.quality.threshold} met the qualification threshold,
+              {" "}{data.quality.deliverable} had a primary contact with external verification recorded as valid, and {data.quality.eligibility} had a documented outreach eligibility assessment
+              {data.quality.recorded < data.quality.published ? ` (${data.quality.published - data.quality.recorded} published before these records were kept: not documented)` : ""}.
+            </p>
+          )}
+          <h2 className="eyebrow">Client approvals</h2>
+          <MetricTiles m={m} keys={pick(GROUP_KEYS.approvals)} cols={4} />
+          <h2 className="eyebrow">Outreach</h2>
+          <MetricTiles m={m} keys={pick(GROUP_KEYS.outreach)} cols={5} />
           <RateChips m={m} />
 
           <Section title="Activity over time" description={`${weekly ? "Per week" : "Per day"}. Emails combine initial emails and follow-ups. Out-of-office replies are excluded.${chartFrom !== range.fromYmd ? ` Showing the last 400 days.` : ""}`}>

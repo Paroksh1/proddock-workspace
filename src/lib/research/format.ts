@@ -8,24 +8,136 @@
  * Imported content is treated as data. Nothing in it is executed, followed or fetched.
  */
 
+import {
+  parseEligibilityStatus, parseRejectionCategory, parseVerificationStatus, reconcileVerification,
+  type EligibilityStatus, type RejectionCategory, type VerificationStatus,
+} from "./verification";
+
+/** Version 1 files: {"schema": "proddock.research.v1", "prospects": [...]}. Still accepted. */
 export const RESEARCH_SCHEMA_ID = "proddock.research.v1";
+/** The current canonical import contract. */
+export const RESEARCH_SCHEMA_VERSION = "2.0";
+export const RESEARCH_SCHEMA_V2_ID = "proddock.research.v2";
 
 export type Verification = "verified_externally" | "unverified" | "role_based" | "email_unavailable" | "invalid" | "requires_verification";
 export type Reliability = "primary_source" | "reputable_media" | "secondary" | "unverified" | "not_assessed";
 export type Basis = "confirmed" | "reported" | "hypothesis";
 export type Level = "high" | "medium" | "low";
 
+export interface ResearchVerification {
+  provider: string | null;
+  /** The provider's own result, exactly as reported. */
+  provider_result: string | null;
+  /** The normalised status as supplied (null when missing or unsupported). */
+  status: VerificationStatus | null;
+  status_raw: string | null;
+  verified_at: string | null;
+  verified_at_raw: string | null;
+  provider_reference: string | null;
+  domain_status: string | null;
+  mailbox_status: string | null;
+  catch_all: boolean | null;
+  risk_indicators: string[];
+  evidence: string | null;
+  evidence_url: string | null;
+  provider_details: Record<string, unknown> | null;
+}
+
+export interface ResearchEligibility {
+  recipient_jurisdiction: string | null;
+  sender_jurisdiction: string | null;
+  framework: string | null;
+  status: EligibilityStatus | null;
+  status_raw: string | null;
+  basis: string | null;
+  explanation: string | null;
+  source_urls: string[];
+  evidence: string | null;
+  assessed_on: string | null;
+  assessed_by: string | null;
+  conditions: string | null;
+  review_by: string | null;
+  unresolved_concerns: string | null;
+  human_review_required: boolean;
+  client_visible: boolean;
+}
+
 export interface ResearchContact {
   name: string | null;
   job_title: string | null;
   department: string | null;
   email: string | null;
+  /** Legacy (v1) self-reported verification label. Never treated as an external verification. */
   verification: Verification | null;
   profile_url: string | null;
   phone: string | null;
   source: string | null;
   notes: string | null;
   primary: boolean;
+  role_status: "confirmed" | "probable" | "unconfirmed" | "outdated" | null;
+  role_source: string | null;
+  role_checked_on: string | null;
+  email_type: "named" | "role_based" | null;
+  email_discovery: {
+    method: "published_source" | "provider_lookup" | "provider_pattern" | "client_supplied" | "direct_correspondence" | "other" | null;
+    source_url: string | null;
+    source_type: string | null;
+    discovered_on: string | null;
+    publication: "published" | "inferred" | "other_approved" | null;
+    excerpt: string | null;
+    notes: string | null;
+  } | null;
+  verifications: ResearchVerification[];
+  eligibility: ResearchEligibility | null;
+}
+
+export interface ExcludedCandidate {
+  organisation: string | null;
+  website: string | null;
+  project_name: string | null;
+  category: RejectionCategory | null;
+  category_raw: string | null;
+  explanation: string | null;
+  score: number | null;
+  score_max: number | null;
+  verification_outcome: string | null;
+  eligibility_outcome: string | null;
+  source: string | null;
+  future_research_appropriate: boolean | null;
+  revisit_on: string | null;
+  research_date: string | null;
+}
+
+/** Numbers as reported by the external research run. Missing values stay null; nothing is derived. */
+export const QC_FIELDS = [
+  ["organisations_researched", "Organisations researched"],
+  ["relevant_organisations", "Relevant organisations identified"],
+  ["emails_discovered", "Emails discovered"],
+  ["emails_verified", "Emails successfully verified"],
+  ["invalid_emails", "Invalid emails"],
+  ["catch_all_emails", "Catch-all emails"],
+  ["unknown_or_risky_emails", "Unknown or risky emails"],
+  ["organisations_excluded", "Organisations excluded"],
+  ["duplicates_removed", "Duplicates removed"],
+  ["replacements_researched", "Replacement prospects researched"],
+  ["final_accepted", "Final accepted prospects"],
+  ["verification_credits_used", "Verification credits consumed"],
+  ["unresolved_eligibility_issues", "Unresolved eligibility issues"],
+] as const;
+export type QcNumbers = Partial<Record<(typeof QC_FIELDS)[number][0], number | null>>;
+export interface QcReport {
+  numbers: QcNumbers;
+  technical_limitations: string | null;
+  shortfall_reason: string | null;
+  notes: string | null;
+}
+
+export interface ResearchRun {
+  external_run_id: string | null;
+  research_date: string | null;
+  prepared_by: string | null;
+  /** Development/test data. Imported only where illustrative imports are enabled. */
+  illustrative: boolean;
 }
 
 export interface ResearchSource {
@@ -36,6 +148,11 @@ export interface ResearchSource {
   accessed_on: string | null;
   finding: string | null;
   reliability: Reliability | null;
+  /** v2: internal sources are kept for ProdDock only and never reach the client. */
+  visibility: "client" | "internal";
+  related_kind: "prospect" | "contact" | "verification" | "eligibility" | "criterion";
+  /** Contact number (1-based) or criterion label the source supports. */
+  related_ref: string | null;
 }
 
 export interface ResearchFinding {
@@ -94,6 +211,10 @@ export interface ResearchProspect {
   priority: Level | null;
   confidence: Level | null;
   internal_notes: string | null;
+  /** v2: recorded commercial qualification */
+  qualification: { matches_target_profile: boolean | null; reasoning: string | null };
+  /** v2: the research run's own duplicate / exclusion screening result (internal). */
+  screening: string | null;
 }
 
 export interface Issue {
@@ -189,7 +310,66 @@ const BASES = ["confirmed", "reported", "hypothesis"] as const;
 const BASIS_SYNONYMS: Record<string, Basis> = { verified: "confirmed", fact: "confirmed", inferred: "hypothesis", inference: "hypothesis", assumption: "hypothesis" };
 const LEVELS = ["high", "medium", "low"] as const;
 
-const KNOWN_KEYS = new Set(["ref", "organisation", "organization", "opportunity", "outreach", "contacts", "sources", "findings", "score", "priority", "confidence", "internal_notes"]);
+const KNOWN_KEYS = new Set(["ref", "organisation", "organization", "opportunity", "outreach", "contacts", "sources", "findings", "score", "priority", "confidence", "internal_notes", "qualification", "screening"]);
+
+/** ISO timestamp from a date or date-time. Returns null for anything that does not parse. */
+export function isoTimestamp(v: unknown): string | null {
+  const s = str(v, 60);
+  if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return isoDate(s) ? `${s}T00:00:00.000Z` : null;
+  if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/.test(s)) {
+    const d = isoDate(s);
+    return d ? `${d}T00:00:00.000Z` : null;
+  }
+  const t = new Date(/[Zz]|[+-]\d{2}:?\d{2}$/.test(s) ? s.replace(" ", "T") : `${s.replace(" ", "T")}Z`);
+  return Number.isNaN(t.getTime()) ? null : t.toISOString();
+}
+
+const yes = (v: unknown): boolean | null => (v === true || v === "true" || v === "yes" ? true : v === false || v === "false" || v === "no" ? false : null);
+const SECRET_KEY = /(api|secret|token|password|credential|auth|key)/i;
+/** Small provider detail objects only, without anything that looks like a credential. */
+function providerDetails(v: unknown): Record<string, unknown> | null {
+  const o = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  if (!o) return null;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(o).slice(0, 20)) {
+    if (SECRET_KEY.test(k)) continue;
+    if (typeof x === "string") out[k.slice(0, 60)] = x.slice(0, 300);
+    else if (typeof x === "number" || typeof x === "boolean" || x === null) out[k.slice(0, 60)] = x;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+export function normaliseVerification(x: Record<string, unknown>): ResearchVerification {
+  const statusRaw = str(x.status ?? x.normalised_status ?? x.normalized_status, 60);
+  const atRaw = str(x.verified_at ?? x.verification_date ?? x.date, 60);
+  return {
+    provider: str(x.provider, 120), provider_result: str(x.provider_result ?? x.provider_status ?? x.result, 200),
+    status: parseVerificationStatus(statusRaw), status_raw: statusRaw,
+    verified_at: isoTimestamp(atRaw), verified_at_raw: atRaw,
+    provider_reference: str(x.provider_reference ?? x.reference, 200), domain_status: str(x.domain_status, 120),
+    mailbox_status: str(x.mailbox_status, 120), catch_all: yes(x.catch_all),
+    risk_indicators: arr(x.risk_indicators).map((r) => str(r, 120)).filter((r): r is string => !!r).slice(0, 10),
+    evidence: str(x.evidence, 2000), evidence_url: str(x.evidence_url, 1000), provider_details: providerDetails(x.provider_details),
+  };
+}
+
+export function normaliseEligibility(x: Record<string, unknown>): ResearchEligibility {
+  const statusRaw = str(x.status, 60);
+  return {
+    recipient_jurisdiction: str(x.recipient_jurisdiction, 120), sender_jurisdiction: str(x.sender_jurisdiction, 120),
+    framework: str(x.framework ?? x.regulatory_framework, 300), status: parseEligibilityStatus(statusRaw), status_raw: statusRaw,
+    basis: str(x.basis ?? x.legal_basis ?? x.eligibility_basis, 500), explanation: str(x.explanation, 4000),
+    source_urls: arr(x.source_urls).map((u) => str(u, 1000)).filter((u): u is string => !!u).slice(0, 10),
+    evidence: str(x.evidence, 4000), assessed_on: isoDate(x.assessed_on), assessed_by: str(x.assessed_by, 200),
+    conditions: str(x.conditions, 2000), review_by: isoDate(x.review_by ?? x.expires_on), unresolved_concerns: str(x.unresolved_concerns, 2000),
+    human_review_required: x.human_review_required === true, client_visible: x.client_visible === true,
+  };
+}
+
+const ROLE_STATUS = ["confirmed", "probable", "unconfirmed", "outdated"] as const;
+const DISCOVERY = ["published_source", "provider_lookup", "provider_pattern", "client_supplied", "direct_correspondence", "other"] as const;
+const PUBLICATION = ["published", "inferred", "other_approved"] as const;
 
 // ------------------------------------------------------------------------------------------------
 // Normalising raw JSON into ResearchProspect records
@@ -198,13 +378,39 @@ const KNOWN_KEYS = new Set(["ref", "organisation", "organization", "opportunity"
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === null || v === undefined ? [] : [v]);
 
+/** The fields a contact gains in schema 2.0, all empty. */
+export const CONTACT_V2_EMPTY: Pick<ResearchContact, "role_status" | "role_source" | "role_checked_on" | "email_type" | "email_discovery" | "verifications" | "eligibility"> = {
+  role_status: null, role_source: null, role_checked_on: null, email_type: null, email_discovery: null, verifications: [], eligibility: null,
+};
+export const SOURCE_V2_DEFAULT: Pick<ResearchSource, "visibility" | "related_kind" | "related_ref"> = { visibility: "client", related_kind: "prospect", related_ref: null };
+
 export function emptyProspect(): ResearchProspect {
   return {
+    qualification: { matches_target_profile: null, reasoning: null }, screening: null,
     ref: null,
     organisation: { name: null, website: null, industry: null, category: null, country: null, region: null, city: null, address: null, description: null, parent_company: null },
     opportunity: { project_name: null, details: null, why_selected: null, why_now: null, relevant_service: null, business_requirement: null, project_stage: null, timeframe: null, commercial_opportunity: null, risks: null, competitor_relationship: null, needs_verification: null },
     outreach: { suggested_approach: null, positioning: null, personalisation_angle: null, value_proposition: null, suggested_next_action: null, objections: null },
     contacts: [], sources: [], findings: [], score: null, priority: null, confidence: null, internal_notes: null,
+  };
+}
+
+function contactV2(x: Record<string, unknown>): Pick<ResearchContact, "role_status" | "role_source" | "role_checked_on" | "email_type" | "email_discovery" | "verifications" | "eligibility"> {
+  const rv = obj(x.role_verification);
+  const d = x.email_discovery === undefined || x.email_discovery === null ? null : obj(x.email_discovery);
+  const verList = x.verifications ?? x.verification_records ?? (x.email_verification && typeof x.email_verification === "object" ? [x.email_verification] : []);
+  return {
+    role_status: pick(rv.status, ROLE_STATUS, { verified: "confirmed", likely: "probable", outdated_role: "outdated", former: "outdated" }),
+    role_source: str(rv.source, 500), role_checked_on: isoDate(rv.checked_on),
+    email_type: pick(x.email_type, ["named", "role_based"] as const, { named_business: "named", personal_business: "named", role: "role_based", generic: "role_based", departmental: "role_based", role_based_business: "role_based" }),
+    email_discovery: d ? {
+      method: pick(d.method, DISCOVERY, { published: "published_source", website: "published_source", provider: "provider_lookup", pattern: "provider_pattern", inferred: "provider_pattern", client: "client_supplied" }),
+      source_url: str(d.source_url, 1000), source_type: str(d.source_type, 120), discovered_on: isoDate(d.discovered_on),
+      publication: pick(d.publication, PUBLICATION, { publicly_published: "published", public: "published", provider_inferred: "inferred", approved: "other_approved" }),
+      excerpt: str(d.excerpt ?? d.source_excerpt, 1000), notes: str(d.notes, 1000),
+    } : null,
+    verifications: arr(verList).slice(0, 10).map((v) => normaliseVerification(obj(v))),
+    eligibility: x.eligibility && typeof x.eligibility === "object" ? normaliseEligibility(obj(x.eligibility)) : null,
   };
 }
 
@@ -240,7 +446,9 @@ export function normaliseProspect(raw: unknown): { prospect: ResearchProspect; i
       email: str(x.email, 254)?.toLowerCase() ?? null,
       verification: pick(x.verification ?? x.verification_status ?? x.email_status, VERIFICATIONS, VERIFICATION_SYNONYMS),
       profile_url: str(x.profile_url ?? x.linkedin, 500), phone: str(x.phone, 60), source: str(x.source, 500),
-      notes: str(x.notes ?? x.relevance, 2000), primary: x.primary === true || x.is_primary === true,
+      notes: str(x.notes ?? x.relevance ?? x.decision_relevance, 2000),
+      primary: x.primary === true || x.is_primary === true || str(x.role_type ?? x.contact_role, 20)?.toLowerCase() === "primary",
+      ...contactV2(x),
     };
   });
   if (arr(r.contacts).length > 20) issues.push({ level: "warning", field: "contacts", message: "Only the first 20 contacts are kept." });
@@ -250,6 +458,9 @@ export function normaliseProspect(raw: unknown): { prospect: ResearchProspect; i
       title: str(x.title, 400), publication: str(x.publication, 300), url: str(x.url, 1000),
       published_on: isoDate(x.published_on ?? x.date), accessed_on: isoDate(x.accessed_on),
       finding: str(x.finding), reliability: pick(x.reliability, RELIABILITIES, RELIABILITY_SYNONYMS),
+      visibility: str(x.visibility, 20)?.toLowerCase() === "internal" ? "internal" : "client",
+      related_kind: pick(obj(x.related_to).kind ?? x.related_kind, ["prospect", "contact", "verification", "eligibility", "criterion"] as const) ?? "prospect",
+      related_ref: str(obj(x.related_to).contact ?? obj(x.related_to).criterion ?? x.related_ref, 300),
     };
   });
   p.findings = arr(r.findings).slice(0, 40).flatMap((f) => {
@@ -277,33 +488,123 @@ export function normaliseProspect(raw: unknown): { prospect: ResearchProspect; i
   p.priority = pick(r.priority, LEVELS);
   p.confidence = pick(r.confidence, LEVELS);
   p.internal_notes = str(r.internal_notes);
+  const q = obj(r.qualification);
+  p.qualification = { matches_target_profile: yes(q.matches_target_profile), reasoning: str(q.reasoning, 4000) };
+  p.screening = typeof r.screening === "object" && r.screening !== null
+    ? Object.entries(obj(r.screening)).slice(0, 10).map(([k, v]) => `${k.replace(/_/g, " ")}: ${str(v, 500) ?? "not stated"}`).join("\n").slice(0, 3000) || null
+    : str(r.screening, 3000);
   return { prospect: p, issues };
 }
 
-/** Parse pasted or uploaded JSON. Accepts the full file object, a bare array, or a single prospect. */
-export function parseResearchJson(text: string): { prospects: ResearchProspect[]; rowIssues: Issue[][]; fileIssues: Issue[]; researchDate: string | null } {
+function normaliseCandidate(raw: unknown, researchDate: string | null): ExcludedCandidate {
+  const x = typeof raw === "string" ? { organisation: raw } : obj(raw);
+  const catRaw = str(x.category ?? x.rejection_category ?? x.reason_code, 80);
+  const score = num(x.score);
+  const max = num(x.score_max ?? x.max);
+  return {
+    organisation: str(x.organisation ?? x.organization ?? x.name, 300), website: webUrl(str(x.website, 500)).url,
+    project_name: str(x.project_name ?? x.project, 300), category: parseRejectionCategory(catRaw), category_raw: catRaw,
+    explanation: str(x.explanation ?? x.reason, 2000), score: score === null || Number.isNaN(score) ? null : score,
+    score_max: max === null || Number.isNaN(max) ? null : max, verification_outcome: str(x.verification_outcome, 200),
+    eligibility_outcome: str(x.eligibility_outcome, 200), source: str(x.source ?? x.evidence, 1000),
+    future_research_appropriate: yes(x.future_research_appropriate), revisit_on: isoDate(x.revisit_on),
+    research_date: isoDate(x.research_date) ?? researchDate,
+  };
+}
+
+function normaliseQc(raw: unknown): QcReport | null {
+  if (!raw || typeof raw !== "object") return null;
+  const x = obj(raw);
+  const numbers: QcNumbers = {};
+  for (const [k] of QC_FIELDS) {
+    const v = num(x[k]);
+    numbers[k] = v === null || Number.isNaN(v) || v < 0 ? null : v;
+  }
+  return { numbers, technical_limitations: str(x.technical_limitations, 3000), shortfall_reason: str(x.shortfall_reason, 3000), notes: str(x.notes, 3000) };
+}
+
+export interface ParsedResearch {
+  prospects: ResearchProspect[];
+  rowIssues: Issue[][];
+  fileIssues: Issue[];
+  researchDate: string | null;
+  schemaVersion: "1" | "2.0";
+  run: ResearchRun | null;
+  qc: QcReport | null;
+  candidates: ExcludedCandidate[];
+}
+
+/**
+ * Parse pasted or uploaded JSON. Accepts the current contract (schema_version "2.0" with
+ * accepted_prospects and internal_quality_control), version 1 files ({"schema": ..., "prospects": [...]}),
+ * a bare array, or a single prospect.
+ */
+export function parseResearchJson(text: string): ParsedResearch {
   const fileIssues: Issue[] = [];
+  const empty = (issue: Issue): ParsedResearch => ({ prospects: [], rowIssues: [], fileIssues: [issue], researchDate: null, schemaVersion: "1", run: null, qc: null, candidates: [] });
   let data: unknown;
   try {
-    data = JSON.parse(text.replace(/^﻿/, "").replace(/^```(?:json)?\s*|\s*```\s*$/g, ""));
+    data = JSON.parse(text.replace(/^\uFEFF/, "").replace(/^```(?:json)?\s*|\s*```\s*$/g, ""));
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Invalid JSON";
-    return { prospects: [], rowIssues: [], fileIssues: [{ level: "error", message: `This is not valid JSON: ${msg}` }], researchDate: null };
+    return empty({ level: "error", message: `This is not valid JSON: ${msg}` });
   }
   let list: unknown[];
   let researchDate: string | null = null;
+  let schemaVersion: ParsedResearch["schemaVersion"] = "1";
+  let run: ResearchRun | null = null;
+  let qc: QcReport | null = null;
+  let candidates: ExcludedCandidate[] = [];
+  const d = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
   if (Array.isArray(data)) list = data;
-  else if (data && typeof data === "object" && Array.isArray((data as Record<string, unknown>).prospects)) {
-    const d = data as Record<string, unknown>;
+  else if (d && (Array.isArray(d.accepted_prospects) || d.schema_version !== undefined || d.schema === RESEARCH_SCHEMA_V2_ID)) {
+    schemaVersion = "2.0";
+    const ver = str(d.schema_version, 20);
+    if (ver && ver !== RESEARCH_SCHEMA_VERSION) fileIssues.push({ level: "warning", message: `schema_version "${ver.slice(0, 20)}" is not ${RESEARCH_SCHEMA_VERSION}; fields were read where they match.` });
+    if (!Array.isArray(d.accepted_prospects)) return empty({ level: "error", message: 'Expected an "accepted_prospects" list.' });
+    list = d.accepted_prospects;
+    const rr = obj(d.research_run);
+    run = { external_run_id: str(rr.external_run_id, 200), research_date: isoDate(rr.research_date), prepared_by: str(rr.prepared_by, 200), illustrative: rr.illustrative === true };
+    researchDate = run.research_date;
+    if (!run.external_run_id) fileIssues.push({ level: "warning", message: "research_run.external_run_id is missing, so repeated imports of this run cannot be recognised by its identifier." });
+    const iqc = obj(d.internal_quality_control);
+    qc = normaliseQc(iqc.summary);
+    candidates = arr(iqc.excluded_candidates).slice(0, 1000).map((c) => normaliseCandidate(c, researchDate));
+    if (arr(iqc.excluded_candidates).length > 1000) fileIssues.push({ level: "warning", message: "Only the first 1,000 excluded candidates are kept." });
+    for (const k of Object.keys(d)) if (!["schema", "schema_version", "research_run", "accepted_prospects", "internal_quality_control"].includes(k))
+      fileIssues.push({ level: "info", message: `Unknown top-level field "${k.slice(0, 40)}" was ignored.` });
+  } else if (d && Array.isArray(d.prospects)) {
     list = d.prospects as unknown[];
     researchDate = isoDate(d.research_date);
     if (d.schema && d.schema !== RESEARCH_SCHEMA_ID) fileIssues.push({ level: "warning", message: `Schema "${String(d.schema).slice(0, 40)}" is not ${RESEARCH_SCHEMA_ID}; fields were read where they match.` });
-  } else if (data && typeof data === "object") list = [data];
-  else return { prospects: [], rowIssues: [], fileIssues: [{ level: "error", message: 'Expected an object with a "prospects" list.' }], researchDate: null };
-  if (list.length === 0) fileIssues.push({ level: "error", message: "The JSON contains no prospects." });
+  } else if (d) list = [data];
+  else return empty({ level: "error", message: 'Expected an object with an "accepted_prospects" list.' });
+  if (list.length === 0 && candidates.length === 0) fileIssues.push({ level: "error", message: "The JSON contains no prospects." });
   if (list.length > 500) fileIssues.push({ level: "error", message: `The JSON contains ${list.length} prospects; import up to 500 at a time.` });
   const rows = list.slice(0, 500).map(normaliseProspect);
-  return { prospects: rows.map((r) => r.prospect), rowIssues: rows.map((r) => r.issues), fileIssues, researchDate };
+  return { prospects: rows.map((r) => r.prospect), rowIssues: rows.map((r) => r.issues), fileIssues, researchDate, schemaVersion, run, qc, candidates };
+}
+
+/** Obvious contradictions in an external QC report. Categories are not assumed to be mutually exclusive. */
+export function qcFlags(qc: QcReport | null, acceptedSupplied: number, candidatesSupplied: number): string[] {
+  if (!qc) return [];
+  const n = qc.numbers;
+  const out: string[] = [];
+  const gt = (a: keyof QcNumbers, b: keyof QcNumbers, msg: string) => {
+    if (n[a] != null && n[b] != null && n[a]! > n[b]!) out.push(msg);
+  };
+  gt("emails_verified", "emails_discovered", "More emails are reported as verified than were discovered.");
+  gt("invalid_emails", "emails_discovered", "More invalid emails are reported than were discovered.");
+  gt("catch_all_emails", "emails_discovered", "More catch-all emails are reported than were discovered.");
+  gt("unknown_or_risky_emails", "emails_discovered", "More unknown or risky emails are reported than were discovered.");
+  gt("relevant_organisations", "organisations_researched", "More relevant organisations are reported than were researched.");
+  gt("final_accepted", "organisations_researched", "More prospects were accepted than organisations researched.");
+  gt("organisations_excluded", "organisations_researched", "More organisations were excluded than researched.");
+  if (n.final_accepted != null && n.final_accepted !== acceptedSupplied)
+    out.push(`The report says ${n.final_accepted} accepted prospects, but the file contains ${acceptedSupplied}.`);
+  if (n.organisations_excluded != null && candidatesSupplied > 0 && n.organisations_excluded !== candidatesSupplied)
+    out.push(`The report says ${n.organisations_excluded} organisations were excluded, but ${candidatesSupplied} excluded candidates are listed.`);
+  return out;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -362,6 +663,38 @@ export function checkProspect(p: ResearchProspect, template: TemplateInfo | null
       warn(`contacts.${i}.email`, `Email for ${c.name ?? c.job_title} is not verified.`);
   }
   if (p.contacts.filter((c) => c.primary).length > 1) err("contacts", "More than one contact is marked primary.");
+  const now = Date.now();
+  for (const [i, c] of p.contacts.entries()) {
+    const who = c.name ?? c.job_title ?? `Contact ${i + 1}`;
+    if (webUrl(c.email_discovery?.source_url ?? null).bad) err(`contacts.${i}.email_discovery.source_url`, `${who}: email source link is not a valid web address.`);
+    if ((c.verifications.length || c.eligibility) && !c.email) err(`contacts.${i}`, `${who}: verification or eligibility is recorded but there is no email address.`);
+    for (const [j, v] of c.verifications.entries()) {
+      const f = `contacts.${i}.verifications.${j}`;
+      if (v.status_raw && !v.status) err(f, `${who}: verification status "${v.status_raw.slice(0, 40)}" is not a supported value.`);
+      if (v.verified_at_raw && !v.verified_at) err(f, `${who}: verification date "${v.verified_at_raw.slice(0, 40)}" is not a valid date or time.`);
+      if (v.verified_at && Date.parse(v.verified_at) > now + 86_400_000) err(f, `${who}: verification date is in the future.`);
+      if (webUrl(v.evidence_url).bad) err(f, `${who}: verification evidence link is not a valid web address.`);
+      if (!v.status_raw && !v.provider_result) { err(f, `${who}: a verification record needs a status or the provider's result.`); continue; }
+      const rec = reconcileVerification(v.status, v.provider_result);
+      if (rec.warning) warn(f, `${who}: ${rec.warning}`);
+      if (!v.provider || !v.provider_result || !v.verified_at)
+        warn(f, `${who}: verification record is incomplete (${[!v.provider && "provider", !v.provider_result && "provider result", !v.verified_at && "verification date"].filter(Boolean).join(", ")} missing). It is kept but does not count as a successful verification.`);
+    }
+    const e = c.eligibility;
+    if (e) {
+      const f = `contacts.${i}.eligibility`;
+      if (e.status_raw && !e.status) err(f, `${who}: eligibility status "${e.status_raw.slice(0, 40)}" is not a supported value.`);
+      if (!e.status_raw) err(f, `${who}: the eligibility assessment has no status.`);
+      for (const u of e.source_urls) if (webUrl(u).bad) err(f, `${who}: eligibility source "${u.slice(0, 60)}" is not a valid web address.`);
+      if (e.status === "eligible" && (!e.basis || !e.explanation || !e.assessed_on || !e.recipient_jurisdiction))
+        warn(f, `${who}: the eligibility assessment is incomplete (jurisdiction, basis, explanation and date are required), so it will need review.`);
+    }
+    for (const [f, v] of [["email_source_notes", c.email_discovery?.notes ?? null], ["eligibility", c.eligibility?.explanation ?? null]] as const)
+      if (looksLikeFormula(v)) err(`contacts.${i}.${f}`, `${who}: text looks like a spreadsheet formula.`);
+  }
+  for (const [i, s] of p.sources.entries())
+    if (s.related_kind === "contact" && s.related_ref && !(Number(s.related_ref) >= 1 && Number(s.related_ref) <= p.contacts.length))
+      warn(`sources.${i}.related_to`, `Source ${i + 1} refers to contact ${s.related_ref.slice(0, 20)}, which is not in this record; it is linked to the prospect instead.`);
   for (const [i, s] of p.sources.entries()) {
     if (!s.title && !s.url) err(`sources.${i}`, `Source ${i + 1} has no title or link.`);
     if (webUrl(s.url).bad) err(`sources.${i}.url`, `Source ${i + 1}: link is not a valid web address.`);

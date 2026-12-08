@@ -21,7 +21,14 @@ export function ResponseForm({ prospects, staff, defaultProspect, now, tz }: { p
         <div><label className="label" htmlFor="r-at">Received ({p?.timezone ?? tz})</label><input id="r-at" name="receivedAt" type="datetime-local" defaultValue={now} required className="field" /></div>
         <div><label className="label" htmlFor="r-cat">Category</label>
           <select id="r-cat" name="category" value={cat} onChange={(e) => setCat(e.target.value)} className="field">{options(RESPONSE_CATEGORY).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
-          {cat === "unsubscribe" && <p className="hint text-neg">The prospect will be marked do not contact and added to the exclusion list.</p>}
+          {cat === "unsubscribe" && (
+            <fieldset className="mt-2 rounded-md border border-line px-3 py-2 text-[13px]">
+              <legend className="px-1 text-[12.5px] font-medium">Suppression scope</legend>
+              <label className="flex items-center gap-2"><input type="radio" name="suppressionScope" value="organisation" defaultChecked /> Whole organisation — the prospect is marked do not contact</label>
+              <label className="flex items-center gap-2"><input type="radio" name="suppressionScope" value="contact" /> This contact&apos;s address only (choose the contact under From)</label>
+              <p className="hint text-neg">A suppression is recorded with today&apos;s request date. Pending outreach is paused, and no research import can reintroduce the suppressed recipient.</p>
+            </fieldset>
+          )}
           {cat === "out_of_office" && <p className="hint">Out-of-office replies are excluded from response rates.</p>}</div>
         <div><label className="label" htmlFor="r-s">Subject</label><input id="r-s" name="subject" className="field" /></div>
         <div><label className="label" htmlFor="r-body">Response content</label><textarea id="r-body" name="content" rows={5} required className="field" /></div>

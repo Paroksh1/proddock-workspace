@@ -126,6 +126,7 @@ const eventSchema = z
     statusTarget: z.enum(STATUS_TARGETS).optional().or(z.literal("").transform(() => undefined)),
     isException: z.literal("on").optional(),
     exceptionReason: optText(2000),
+    bounceType: z.enum(["hard", "soft", "unknown"]).optional().or(z.literal("").transform(() => undefined)),
   })
   .superRefine((d, ctx) => {
     if ((d.kind === "initial" || d.kind === "follow_up") && !d.recipientEmail)
@@ -155,6 +156,11 @@ async function recordOne(
     throw new Error("INVALID: a sent email cannot be recorded with a future date. Use “Scheduled externally” for planned sends.");
   }
   if (d.isException) await tx`select set_config('app.outreach_exception', 'on', true)`;
+  // The recorded recipient decides which contact the event belongs to (checks follow the actual address).
+  if (d.recipientEmail) {
+    const [c] = await tx<{ id: string }[]>`select id from prospect_contacts where prospect_id = ${d.prospectId} and email_normalized = lower(trim(${d.recipientEmail})) limit 1`;
+    d = { ...d, contactId: c?.id ?? undefined };
+  }
   let followNo = d.followUpNumber ?? null;
   if (d.kind === "follow_up" && !followNo) {
     const [{ n }] = await tx<{ n: number }[]>`select count(*) + 1 as n from outreach_events where prospect_id = ${d.prospectId} and kind = 'follow_up'`;
@@ -168,6 +174,7 @@ async function recordOne(
       subject: d.subject, body: d.body, occurred_at: occurredAt.toISOString(), recorded_by: userId,
       next_action: d.nextAction, next_follow_up_on: d.nextFollowUpOn, internal_notes: d.internalNotes,
       is_exception: !!d.isException, exception_reason: d.isException ? d.exceptionReason : null,
+      bounce_type: d.kind === "delivery_failed" ? d.bounceType ?? "unknown" : null,
     } as Record<string, string | number | boolean | null>)}`;
   } else if (d.kind === "note" || d.internalNotes) {
     await tx`insert into outreach_events (prospect_id, workspace_id, campaign_id, kind, occurred_at, recorded_by, internal_notes, next_action, next_follow_up_on)
@@ -213,7 +220,7 @@ export async function recordOutreachEvent(_prev: ActionResult, fd: FormData): Pr
         initial: "Initial email recorded as sent. Nothing was sent by this platform.",
         follow_up: "Follow-up recorded.",
         scheduled: "Scheduled date recorded. This is a planned activity, not an automated send.",
-        delivery_failed: "Delivery failure recorded.",
+        delivery_failed: p.data.bounceType === "hard" ? "Hard bounce recorded. The address is restricted until a later qualifying verification is recorded." : "Delivery failure recorded.",
         status_update: "Outreach status updated.",
         note: "Internal note recorded.",
       }[p.data.kind];
@@ -241,6 +248,7 @@ const bulkSchema = z
     senderEmail: optEmail,
     nextFollowUpOn: optDate,
     followUpNumber: z.coerce.number().int().positive().max(20).optional().or(z.literal("").transform(() => undefined)),
+    bounceType: z.enum(["hard", "soft", "unknown"]).optional(),
     /** Per-prospect message content. Overrides the saved draft for that prospect only. */
     rows: z.array(bulkRowSchema).max(200).optional(),
     confirmed: z.literal(true, { error: "Confirm the bulk update." }),
@@ -311,6 +319,11 @@ export async function bulkRecordOutreach(input: z.input<typeof bulkSchema>): Pro
           blocked.push({ name: pr.organisation_name, reason: "No recipient email is recorded." });
           continue;
         }
+        // Gate B for the actual intended recipient (suppression, verification, eligibility of that address).
+        if (d.kind === "initial" || d.kind === "follow_up" || d.kind === "scheduled") {
+          const [rr] = await tx<{ reason: string | null }[]>`select app.recipient_block_reason(p, ${recipientEmail}) as reason from prospects p where p.id = ${id}`;
+          if (rr?.reason) { blocked.push({ name: pr.organisation_name, reason: rr.reason }); continue; }
+        }
         // Row content wins; a draft is used only when the row gives no body of its own.
         const useDraft = !row?.body && !!draft;
         const body = row?.body ?? (useDraft ? draft!.body : null);
@@ -321,7 +334,7 @@ export async function bulkRecordOutreach(input: z.input<typeof bulkSchema>): Pro
           recipientEmail, senderEmail: d.senderEmail ?? draft?.sender_email ?? null, subject, body, occurredAt: d.occurredAt,
           followUpNumber: d.kind === "follow_up" ? d.followUpNumber : undefined, nextAction: null,
           nextFollowUpOn: d.nextFollowUpOn, internalNotes: "Recorded through a bulk update.", statusTarget: undefined,
-          isException: undefined, exceptionReason: null,
+          isException: undefined, exceptionReason: null, bounceType: d.kind === "delivery_failed" ? d.bounceType ?? "unknown" : undefined,
         }, at);
         done++;
       }
@@ -381,6 +394,7 @@ const responseSchema = z.object({
   assignedTo: z.string().uuid().optional().or(z.literal("").transform(() => undefined)),
   clientAttention: z.literal("on").optional(),
   outcome: z.enum(OUTCOMES).optional().or(z.literal("").transform(() => undefined)),
+  suppressionScope: z.enum(["organisation", "contact"]).optional().default("organisation"),
 });
 
 const DEFAULT_OUTCOME: Record<string, string | null> = {
@@ -411,29 +425,39 @@ export async function recordResponse(_prev: ActionResult, fd: FormData): Promise
         const [c] = await tx<{ full_name: string | null; job_title: string | null }[]>`select full_name, job_title from prospect_contacts where id = ${d.contactId}`;
         contactName = c?.full_name ?? c?.job_title ?? null;
       }
-      await tx`insert into responses ${tx({
+      const [resp] = await tx<{ id: string }[]>`insert into responses ${tx({
         prospect_id: d.prospectId, workspace_id: pr.workspace_id, contact_id: d.contactId ?? null, contact_name: contactName,
         received_at: at.toISOString(), subject: d.subject, content: d.content, category: d.category,
         interpretation: d.interpretation, recommended_action: d.recommendedAction, follow_up_required: !!d.followUpRequired,
         assigned_to: d.assignedTo ?? null, client_attention_required: !!d.clientAttention, recorded_by: user.id,
-      } as Record<string, string | boolean | null>)}`;
-      const outcome = d.outcome ?? DEFAULT_OUTCOME[d.category] ?? null;
+      } as Record<string, string | boolean | null>)} returning id`;
+      const contactScope = d.category === "unsubscribe" && d.suppressionScope === "contact";
+      if (contactScope && !d.contactId) return { ok: false, error: "Choose the contact who asked to unsubscribe, or record an organisation-wide suppression." };
+      const outcome = contactScope ? d.outcome ?? null : d.outcome ?? DEFAULT_OUTCOME[d.category] ?? null;
       const automatic = d.category === "out_of_office";
       // A reply puts any planned follow-up on hold for review.
       await tx`update prospects set
           outreach_status = case when ${automatic} then outreach_status else 'response_received' end,
           follow_up_review_required = next_follow_up_on is not null,
           outcome = coalesce(${outcome}, outcome),
-          do_not_contact = do_not_contact or ${d.category === "unsubscribe"},
+          do_not_contact = do_not_contact or ${d.category === "unsubscribe" && !contactScope},
           last_activity_at = now()
         where id = ${d.prospectId}`;
       if (d.category === "unsubscribe") {
         const [pp] = await tx<{ organisation_name: string; email: string | null }[]>`
           select p.organisation_name, (select email from prospect_contacts where id = ${d.contactId ?? null}) as email
           from prospects p where p.id = ${d.prospectId}`;
-        await tx`insert into exclusions (workspace_id, organisation, domain_or_email, reason, scope, notes, added_by)
-                 values (${pr.workspace_id}, ${pp!.organisation_name}, ${pp!.email}, 'opt_out', 'workspace',
-                         'Added automatically when an unsubscribe / do-not-contact response was recorded.', ${user.id})`;
+        if (contactScope && !pp!.email) return { ok: false, error: "The chosen contact has no email address to suppress. Record an organisation-wide suppression instead." };
+        // A suppression: recorded with the original request and date, and protected from imports and casual removal.
+        await tx`insert into exclusions (workspace_id, organisation, domain_or_email, reason, scope, notes, added_by, level, is_suppression, basis, requested_on, source_response_id)
+                 values (${pr.workspace_id}, ${contactScope ? null : pp!.organisation_name}, ${pp!.email}, 'opt_out', 'workspace',
+                         'Added automatically when an unsubscribe / do-not-contact response was recorded.', ${user.id},
+                         ${contactScope ? "contact" : "organisation"}, true, 'Unsubscribe or do-not-contact request', ${at.toISOString().slice(0, 10)}, ${resp!.id})`;
+        // Pending outreach leaves the ready queues; history is kept.
+        if (!contactScope) {
+          await tx`update prospects set outreach_status = case when outreach_status in ('message_prepared', 'ready', 'scheduled') then 'paused' else outreach_status end,
+                     next_follow_up_on = null where id = ${d.prospectId}`;
+        }
       }
       const positive = d.category === "positive_interest" || d.category === "request_for_information";
       await tx`select app.log_event(${pr.workspace_id}::uuid, 'response.recorded', 'prospect', ${d.prospectId}::uuid,
@@ -449,7 +473,7 @@ export async function recordResponse(_prev: ActionResult, fd: FormData): Promise
           ${`Your input is requested: response from ${pr.organisation_name}`}, ${d.recommendedAction ?? null},
           ${`/c/${pr.slug}/conversations/${d.prospectId}`}, null, false)`;
       }
-      return { ok: true, message: "Response recorded." + (d.category === "unsubscribe" ? " The prospect is now marked do not contact and added to the exclusion list." : "") };
+      return { ok: true, message: "Response recorded." + (d.category === "unsubscribe" ? (contactScope ? " The address is suppressed; other contacts at the organisation are unaffected." : " The organisation is suppressed and marked do not contact; pending outreach is paused.") : "") };
     });
   } catch (e) {
     return { ok: false, error: dbErrorMessage(e) };

@@ -83,7 +83,11 @@ async function member(ws: string, u: TestUser, role: "operations" | "client_revi
 async function newCampaign(ws: string, name: string) {
   const r = await run(() => saveCampaign({ ok: false }, form({ workspaceId: ws, name, status: "active", approvalRequired: "true", messageApprovalRequired: "false", startDate: day(-30), objective: "Scenario test" })));
   expect(r).toHaveProperty("redirect");
-  return (r as { redirect: string }).redirect.match(/campaigns\/([0-9a-f-]{36})/)![1]!;
+  const id = (r as { redirect: string }).redirect.match(/campaigns\/([0-9a-f-]{36})/)![1]!;
+  // These scenarios cover the workflow for campaigns created before the Qualification & Outreach Policy
+  // (legacy rules). The policy itself is covered in tests/qualification.test.ts.
+  await sql`update campaigns set settings = settings - 'qualification_policy' where id = ${id}`;
+  return id;
 }
 
 async function newBatch(campaign: string, title: string) {

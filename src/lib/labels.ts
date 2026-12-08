@@ -163,7 +163,11 @@ export const EXCLUSION_REASON: LabelMap = {
   opt_out: { label: "Opt-out", tone: "negative" },
   not_relevant: { label: "Not relevant", tone: "neutral" },
   client_requested: { label: "Client-requested exclusion", tone: "neutral" },
+  hard_bounce: { label: "Hard bounce", tone: "negative" },
+  complaint: { label: "Complaint", tone: "negative" },
 };
+/** Reasons that create a suppression (a hard restriction that no import can clear). */
+export const SUPPRESSION_REASONS = ["opt_out", "hard_bounce", "complaint"];
 
 export const CAMPAIGN_STATUS: LabelMap = {
   draft: { label: "Draft", tone: "muted" },
@@ -213,3 +217,11 @@ export function toneOf(map: LabelMap, key: string | null | undefined): Tone {
 export function options(map: LabelMap): { value: string; label: string }[] {
   return Object.entries(map).map(([value, v]) => ({ value, label: v.label }));
 }
+
+export const DOCUMENT_TYPE_LABEL: Record<string, string> = {
+  client_research_document: "Client-facing research document",
+  internal_research_document: "Internal research document",
+  structured_import_file: "Structured import file",
+  internal_qc_file: "Internal quality-control file",
+  other: "Other",
+};

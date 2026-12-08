@@ -16,6 +16,7 @@ export interface OutreachRow {
   next_follow_up_on: string | null; follow_up_review_required: boolean; last_activity_at: string; campaign_name: string; workspace_name: string;
   timezone: string; message_approval_required: boolean; today: string; contact: string | null; contact_name: string | null; emails: string[];
   last_sent: string | null; follow_ups: number; draft_status: string | null; draft_subject: string | null; draft_body: string | null; block_reason: string | null;
+  verification: string | null; eligibility: string | null; policy: boolean;
 }
 
 type Kind = "initial" | "follow_up" | "follow_up_date" | "scheduled" | "delivery_failed" | "paused" | "ready";
@@ -131,7 +132,9 @@ export function OutreachTable({ rows, view }: { rows: OutreachRow[]; view: strin
                     <span className="block text-[12px] text-mute">{r.workspace_name} · {r.campaign_name}</span>
                     {r.block_reason && <span className="mt-0.5 block text-[12px] text-caution">{r.block_reason}</span>}
                     {r.follow_up_review_required && <Pill tone="accent">Reply to review</Pill>}</td>
-                  <td className="max-w-[220px] truncate text-[12.5px]">{r.contact ?? <span className="text-faint">No contact</span>}</td>
+                  <td className="max-w-[240px] text-[12.5px]"><span className="block truncate">{r.contact ?? <span className="text-faint">No contact</span>}</span>
+                    {r.policy && <span className="block truncate text-[11.5px] text-mute" title="Latest external verification · eligibility assessment for the primary address">
+                      {r.verification ? `Verified: ${r.verification.replace(/_/g, " ")}` : "Verification not documented"} · {r.eligibility ? `Eligibility: ${r.eligibility.replace(/_/g, " ")}` : "eligibility not recorded"}</span>}</td>
                   <td><Status map={OUTREACH_STATUS} value={r.outreach_status} />{r.outcome !== "not_established" && <span className="block"><Status map={OUTCOME} value={r.outcome} /></span>}
                     {r.approval_status !== "approved" && <span className="block text-[12px] text-mute"><Status map={APPROVAL_STATUS} value={r.approval_status} /></span>}</td>
                   <td className="whitespace-nowrap text-[12.5px]">{r.last_sent ? <>{formatDateTime(r.last_sent, r.timezone)}<span className="block text-faint">{r.follow_ups ? `${r.follow_ups} follow-up${r.follow_ups === 1 ? "" : "s"}` : "initial only"}</span></> : "—"}</td>

@@ -8,6 +8,8 @@ import { CAMPAIGN_STATUS } from "@/lib/labels";
 import { formatDateTime } from "@/lib/format";
 import type { CampaignSettings } from "@/lib/campaign-fields";
 import { CampaignForm } from "../campaign-form";
+import { ContextExport } from "@/components/admin/context-export";
+import { effectivePolicy, policyGaps } from "@/lib/research/policy";
 import { ScorecardEditor } from "../scorecard-editor";
 
 export const metadata = { title: "Campaign" };
@@ -41,12 +43,23 @@ export default async function CampaignPage({ params, searchParams }: { params: P
   const ws = await getWorkspaceById(user, c.workspace_id);
   const workspaces = await listAccessibleWorkspaces(user.id);
   const current = data.templates.find((t) => t.id === c.scorecard_template_id);
+  const policy = effectivePolicy(c.settings as Record<string, unknown>);
+  const gaps = policyGaps(policy, !!current || (c.settings as Record<string, unknown>)?.min_qualification_score != null);
   return (
     <>
       <PageHeader crumbs={[{ label: "Campaigns", href: "/admin/campaigns" }, { label: ws.name, href: `/admin/clients/${ws.id}` }, { label: c.name }]}
-        title={c.name} meta={<><StatusPill map={CAMPAIGN_STATUS} value={c.status} /><Pill tone="muted">Settings v{c.settings_version}</Pill>{current ? <Pill tone="muted">Scorecard v{current.version}</Pill> : <Pill tone="caution">No scorecard</Pill>}{c.is_sample && <SampleBadge />}</>}
+        title={c.name} meta={<><StatusPill map={CAMPAIGN_STATUS} value={c.status} /><Pill tone="muted">Settings v{c.settings_version}</Pill>{current ? <Pill tone="muted">Scorecard v{current.version}</Pill> : <Pill tone="caution">No scorecard</Pill>}{policy ? <Pill tone="positive">Qualification policy</Pill> : <Pill tone="caution">Policy not adopted</Pill>}{c.is_sample && <SampleBadge />}</>}
         actions={<><LinkButton href={`/c/${ws.slug}/campaign`}>Client view</LinkButton><LinkButton href={`/admin/prospects?campaign=${id}`}>Prospects</LinkButton><LinkButton href={`/admin/campaigns/new?from=${id}`}>Duplicate settings</LinkButton></>} />
       {sp(q.created) && <Notice tone="positive" className="mb-4" title="Campaign created">Set up the scorecard next, so prospects can be scored consistently.</Notice>}
+      {gaps.length > 0 && (
+        <Notice tone="caution" className="mb-4" title={policy ? "Configuration needs your input" : "Qualification policy not adopted"}>
+          <ul className="list-disc pl-4">{gaps.map((g) => <li key={g}>{g}</li>)}</ul>
+          {!policy && <p className="mt-1">Adopt it under Settings → Qualification &amp; Outreach Policy. Existing research and client decisions are kept.</p>}
+        </Notice>
+      )}
+      <Section title="Export research context" description="Give the external research environment this campaign's current requirements, without explaining them again each day." className="mb-4">
+        <ContextExport campaignId={id} />
+      </Section>
       <TabLinks current={tab} tabs={[
         { key: "settings", label: "Settings", href: `/admin/campaigns/${id}` },
         { key: "scorecard", label: "Scorecard", href: `/admin/campaigns/${id}?tab=scorecard` },

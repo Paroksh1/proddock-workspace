@@ -12,6 +12,9 @@ import type { Snapshot } from "@/lib/snapshot";
 import { contactLabel, primaryContact, location } from "@/lib/snapshot";
 import { APPROVAL_STATUS, BATCH_STATUS, OUTREACH_STATUS } from "@/lib/labels";
 import { formatLongDate, formatDateTime } from "@/lib/format";
+import { AssuranceSummary } from "@/components/assurance-summary";
+import type { Assurance } from "@/lib/research/assurance";
+import { FileText } from "lucide-react";
 
 export const metadata: Metadata = { title: "Research batch" };
 
@@ -27,15 +30,18 @@ export default async function ClientBatch({ params }: { params: Promise<{ slug: 
       from batches b join campaigns c on c.id = b.campaign_id left join batches s on s.id = b.supplement_of
       where b.id = ${id} and b.workspace_id = ${ws.id} and b.published_at is not null`;
     if (!b) return null;
-    const items = await tx<{ id: string; snapshot: Snapshot; approval_status: string; outreach_status: string }[]>`
-      select id, snapshot, approval_status, outreach_status from client_prospects where batch_id = ${id} order by organisation_name`;
+    const items = await tx<{ id: string; snapshot: Snapshot; approval_status: string; outreach_status: string; assurance: Assurance | null }[]>`
+      select id, snapshot, approval_status, outreach_status, assurance from client_prospects where batch_id = ${id} order by organisation_name`;
     const threads = await sharedComments(tx, "batch", id);
-    return { b, items, threads };
+    // RLS returns only client-facing research documents that ProdDock shared on a published batch.
+    const documents = await tx<{ id: string; filename: string }[]>`
+      select id, filename from attachments where batch_id = ${id} and prospect_id is null and client_visible and archived_at is null order by created_at`;
+    return { b, items, threads, documents };
   });
   // RLS hides draft/ready batches from clients, so an unpublished batch is simply not found.
   if (!data) notFound();
   if (!preview) await markBatchViewed(id);
-  const { b, items, threads } = data;
+  const { b, items, threads, documents } = data;
   const reviewed = items.filter((i) => i.approval_status !== "pending_approval").length;
   const pending = items.length - reviewed;
 
@@ -67,6 +73,18 @@ export default async function ClientBatch({ params }: { params: Promise<{ slug: 
               ]}
             />
           </Section>
+          {items.length > 0 && (
+            <Section title="Research assurance" description="What was checked before these prospects were sent to you.">
+              <AssuranceSummary items={items.map((i) => i.assurance)} />
+              {documents.length > 0 && (
+                <ul className="mt-3 space-y-1">
+                  {documents.map((d) => (
+                    <li key={d.id}><a className="link inline-flex items-center gap-1.5 text-[13.5px]" href={`/api/attachments/${d.id}`}><FileText aria-hidden className="h-3.5 w-3.5" /> {d.filename}</a></li>
+                  ))}
+                </ul>
+              )}
+            </Section>
+          )}
           {b.client_questions && (
             <Section title="Questions from ProdDock" className="border-[#efcdbf]" description="Answer in the batch feedback below.">
               <p className="whitespace-pre-line text-[14px]">{b.client_questions}</p>

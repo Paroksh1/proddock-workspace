@@ -121,6 +121,23 @@ industries, decision-maker roles, exclusions, outreach tone and sender, sending 
 intervals, working days, definitions of success. Every save is kept as a **settings version** the
 client can see.
 
+**Qualification & Outreach Policy** (on the campaign form). New campaigns start with the ProdDock
+standard: successful external verification required (only *valid / deliverable* counts), role-based
+business addresses permitted, inferred addresses permitted, a documented eligibility assessment with
+evidence required for the same address. Set, if they apply:
+
+- **Verification freshness (days)** and **Eligibility review period (days)**. There is no default: until
+  you set one, the campaign page shows it as a gap and no age check is made.
+- **Approved providers** (blank means any).
+- **Publicly published business email required** / untick **Provider-inferred business email
+  permitted**.
+- **Sender jurisdiction**, **Target recipient jurisdictions**, **Campaign-specific restrictions**.
+
+The minimum qualification score under Advanced settings is used only when the campaign has no
+scorecard threshold. Every policy change is a new settings version. Campaigns created before this
+policy existed keep their earlier rules until you tick **Adopt the ProdDock standard policy for this campaign**; adopting it
+never changes published versions or approvals.
+
 **Starting from a previous campaign:** on *New campaign*, choose it under **Start from a previous
 campaign** (or **Duplicate settings** on a campaign page). Its settings and current scorecard are
 copied. Prospects, batches, approvals, outreach and reports are not.
@@ -130,8 +147,8 @@ After creating a campaign you land on its **Scorecard** tab. Add each criterion 
 and the **qualification threshold**, then save.
 
 - **Fit score** is the points a prospect earns against this scorecard, e.g. *7/9*.
-- **Qualification threshold** is the score the campaign treats as qualified, e.g. *6*. Prospects
-  below it can still be published; they are flagged on the batch.
+- **Qualification threshold** is the score the campaign treats as qualified, e.g. *6*. Under the
+  qualification policy a prospect below it cannot be published; on older campaigns it is flagged.
 - Each criterion is **met in full or not at all**. If you only know an overall score, enter just
   that. The app never invents a breakdown.
 - **Research confidence** (on each prospect) is how sure the research is: *high* when a primary
@@ -139,8 +156,12 @@ and the **qualification threshold**, then save.
 
 ### Step 4: Exclusion list
 **Clients → (workspace) → Exclusion list → Add**: organisation, domain or email, reason, and
-whether it applies to one campaign or all. Matching prospects are flagged on import and on the
-batch, and outreach to them is blocked. Only a Super Admin can lift an opt-out.
+whether it applies to one campaign or all, and the **level**: *organisation* (the whole company,
+by name or domain) or *contact* (one exact email address). Matching prospects are flagged on import
+and on the batch, and outreach to them is blocked.
+
+Opt-outs, hard bounces and complaints are **suppressions**: an import can never reintroduce them, they
+cannot be deleted, and only a Super Admin can lift one, with a written basis.
 
 ### Step 5: Client login
 **Clients → (workspace) → People & access → Invite a new person**: full name, email, account
@@ -154,7 +175,43 @@ ProdDock colleagues are added here too, with **Publish** and **Archive** permiss
 
 ## 4. Everyday admin workflow
 
-> **Research once. Import once. Review once. Publish once.**
+> **Research externally. Import once. Review once. Publish once.**
+
+### Definitions
+
+| Term | Meaning |
+|---|---|
+| **Commercially qualified** | Matches the target customer profile, has an evidence-backed reason for selection, and scores at or above the threshold. |
+| **External verification recorded** | A verification provider's result for one exact email address, with the provider, its own result word for word, and the date it checked. Only *valid / deliverable* counts. The CRM does not verify anything itself. |
+| **Documented outreach eligibility assessment** | ProdDock's recorded reasoning (jurisdiction, framework, basis, explanation, evidence, date) that ordinary outreach to that address is appropriate. It is not a legal determination. |
+| **Final accepted prospect** | Commercially qualified **and** one relevant contact's address has both a valid external verification and an eligible assessment. Only these can be published to the client (Gate A). |
+| **Ready for outreach** | A final accepted prospect that the client approved (where required), with an approved draft (where required), and every check still current today (Gate B). |
+| **Kept privately for correction** | Imported, but outside the client batch because it fails the acceptance check. Listed on Qualification Review. |
+| **Rejected candidate** | An organisation the research run evaluated and did not accept. Kept in a private log, never shown to the client. |
+| **Suppression** | A contact or organisation that must not be contacted (opt-out, hard bounce, complaint). Protected from imports and deletion. |
+| **Legacy research record** | Researched before verification records were kept. Visible as before; not treated as verified. |
+
+### The everyday workflow in ten steps
+
+1. **Today**: pick the campaign. Check the *Qualification and verification* figures.
+2. **Export research context** (campaign page) and give it, with the copied prompt, to the external
+   research project.
+3. The project researches, verifies and assesses externally, and returns one 2.0 JSON file (and,
+   optionally, a client-facing PDF).
+4. **Import Research**: paste or upload the JSON. Check the summary counts and the rows needing
+   attention; fix errors in place.
+5. **Import**. Accepted records go into today's batch; the rest are kept privately for correction;
+   rejected candidates go to the private log; the QC report is stored. Attach the PDF to the batch.
+6. **Review the batch**: the *Readiness* column, the *Assurance & QC* tab, and the client preview.
+   Use **Set aside blocked prospects** if anything slipped in.
+7. **Publish**. The client sees each prospect with its verification and eligibility summary and the
+   batch's assurance summary.
+8. **Client decisions** as before.
+9. **Outreach Desk**: *Ready* lists only prospects that pass every check today; *Approved but
+   blocked* says what is missing. Record what was sent, bounces (hard or soft) and replies.
+10. **Qualification Review**: work through *Needs information* (record a verification or an
+    assessment on the prospect's *Qualification* tab, or import a CSV of updates), then publish the
+    daily update.
 
 Start each day on **Today** (the first item in the menu). Pick the campaign at the top, and the
 figures and buttons follow it:
@@ -192,17 +249,25 @@ do, what the client sees, and whether its content is private, draft or published
      TXT, Markdown (read on this server, never sent anywhere). For documents you see the extracted
      text and can correct it and **Read the text again**.
    - **Batch defaults** fill a field for every row that left it empty (e.g. country, service).
-3. **Check the preview.** One row per prospect: organisation, opportunity, location, contact,
-   score, reason, sources, and the checks. Click a row to expand and edit any field.
+3. **Check the preview.** The summary shows records supplied, commercially qualified, documented
+   deliverable contact, eligibility complete, duplicate candidates, excluded or suppressed, need
+   correction, and eligible for client review. One row per prospect: organisation, opportunity,
+   commercial score, primary contact, verification, eligibility, duplicate/exclusion, and import
+   readiness. Tick **Show only rows needing attention** to hide the clean ones. Click a row to expand
+   and edit any field. For a 2.0 file, **Internal quality control** shows the run's reported numbers
+   next to ProdDock's own count, any inconsistencies, and the excluded candidates.
    - **Errors** (red) must be fixed before the row can be imported, e.g. no organisation name, an
      invalid email or link, a score above its maximum.
    - **Warnings** (amber) are imported but shown again on the batch, e.g. unverified email, below
      threshold, no source.
-   - **Possible duplicates** and **exclusion-list matches** start unticked. Tick a row to import it
-     anyway.
+   - **Possible duplicates**, **exclusion-list matches** and organisations **rejected earlier** start
+     unticked. Tick a row to import it anyway. **Suppressed** rows cannot be imported at all.
    - Untick any row you don't want.
-4. **Import N prospects as drafts.** Nothing is published. The result links to **Review & publish
-   batch**. Pressing Import twice, or importing the same records again, adds nothing new.
+4. **Import N prospects as drafts.** Nothing is published. Under the qualification policy, records
+   that fail the acceptance check are **kept privately for correction** outside the batch. The result
+   lists them, the rejected candidates recorded, and any QC inconsistencies, and lets you **attach the
+   research documents to the batch** (client-facing PDF, internal document, the imported file, or a
+   QC file). Pressing Import twice, or importing the same records again, adds nothing new.
 
 **Import history** (bottom of the page) shows every import: when, source or filename, who,
 imported, skipped, and warnings.
@@ -222,6 +287,13 @@ Empty sections are simply left out of what the client sees. Nothing shows "Not r
 ### 4.3 Review and publish the batch
 **Review & publish today's batch** on Today, or open the batch under **Research Batches**.
 
+- The **Readiness** column shows each prospect's state against the campaign policy (for example
+  *Qualified for client review*, *Verification incomplete*, *Eligibility review required*) and what
+  is missing. Prospects that fail it block publishing: fix them, or **Set aside N blocked prospects**
+  (they become private drafts; nothing is deleted).
+- The **Assurance & QC** tab shows the assurance summary the client will see, the stored QC report
+  (reported versus calculated), and the batch's research documents with **Share with client** for a
+  client-facing document.
 - The **Check** column flags each prospect: *Still a draft* (blocks publishing), *On the exclusion
   list*, *Possible duplicate*, *No contact*, *No opportunity or reason*, *No sources*, *Unverified
   email*, *Below threshold*, *Open research concern*. A summary is shown above the list.
@@ -255,8 +327,15 @@ The platform **never sends email**. Send from ProdDock's mailbox, then record it
    anything ambiguous waits for you to pick the prospect. **Same text for all…** applies one message
    to every selected row only after you tick that the exact same text was sent to all of them.
    A row left without a body is recorded without one; nothing is made up.
-5. **Record for N.** Prospects that are not approved, excluded or *do not contact* are skipped,
-   with the reason.
+5. **Record for N.** Prospects that are not approved, excluded, suppressed or *do not contact* are
+   skipped, with the reason. Under the qualification policy the primary address also needs a current
+   valid verification and an eligible assessment; the **Approved but blocked** view lists these.
+6. **Delivery failed**: give the failed address and whether it was a **hard** or soft bounce. A hard
+   bounce is added to that address's verification history as *invalid*, which blocks further use of
+   the address until a later valid verification is recorded.
+7. **Exceptions.** If something was sent that the checks would have blocked, record it on the
+   prospect's own Outreach page with **Record as a documented exception** (needs publishing rights)
+   and the reason. It is kept in the audit history; it is never silent.
 
 **Response** on a contacted row records a reply in a dialog (see 4.6). A single prospect's full
 history and drafts are on its own Outreach page.
@@ -268,9 +347,10 @@ and time received, reply category, reply content**. Optional under *More details
 ask the client for input.
 
 Reply categories: **Positive interest · Request for information · Referral · Not currently
-relevant · Negative · Out of office · Unsubscribe · Other.** *Unsubscribe* marks the prospect
-**do not contact** and adds it to the exclusion list. *Out of office* doesn't count towards response
-rates.
+relevant · Negative · Out of office · Unsubscribe · Other.** *Unsubscribe* asks whether it applies to
+**the organisation** (marks it *do not contact*, pauses pending outreach) or **this contact only** (the
+address is suppressed; other contacts are unaffected). Either way a protected suppression is added with
+the request date. *Out of office* doesn't count towards response rates.
 
 ### 4.7 Opportunities and meetings
 **Meetings & Opportunities**: add an opportunity (stage, contact, service, owner, optional value)
@@ -293,7 +373,44 @@ outcome). Nothing is synced with a calendar; confirming a meeting notifies the c
   the report; later republishing creates a revision with a "what changed" note. Weekly summaries
   are still created under **Reports → Start a report**.
 
-### 4.9 Settings (Super Admin)
+### 4.9 Qualification Review
+**Qualification Review** (main menu) has four tabs:
+
+- **Needs information**: every active prospect that cannot be published or contacted, grouped by
+  state, with what is missing. Open one to go straight to its **Qualification** tab.
+- **Legacy records**: records researched before verification records were kept (see below).
+- **Rejected candidates**: the private log, filterable by campaign and reason. Permanent reasons
+  (existing client, restricted competitor, suppressed contact) are marked *Do not research again*.
+- **Bulk verification update**: a CSV of results for contacts already in the CRM. Columns: `email`,
+  then `provider`, `provider_result`, `verified_at` (optional `status`, `reference`) and/or
+  `eligibility_status`, `recipient_jurisdiction`, `basis`, `explanation`, `assessed_on` (optional
+  `framework`). Each row applies only to contacts with exactly that address in the chosen campaign.
+  Records are added to the history; re-importing the same file adds nothing.
+
+A prospect's **Qualification** tab shows its readiness, the target-profile match and qualification
+reasoning (editable), and for each address the verification history and eligibility assessments,
+with **Record external verification** and **Record eligibility assessment**. A verification needs the
+provider, the provider's result as reported, and when it was checked.
+
+### 4.10 Legacy records
+Records created before this upgrade are marked **Legacy research record**. Nothing about them was
+deleted or changed: published versions, approvals, conversations, reports and meetings stay as they
+were, and their earlier verification label is still shown to ProdDock. They are **not** treated as
+verified, and the client sees *External verification not documented* for them.
+
+To bring an older campaign up to date:
+
+1. Open the campaign, tick **Adopt the ProdDock standard policy for this campaign**, set the freshness and review ages you
+   want, and save (a new settings version).
+2. Open **Qualification Review → Needs information** (filtered to that campaign). Approved prospects
+   that are still to be contacted now show what is missing for outreach.
+3. For each, record a verification result and an eligibility assessment on its **Qualification** tab,
+   or import them all with **Bulk verification update**.
+4. For a published prospect, publish the update so the client sees the new summary.
+
+Campaigns that are not adopted keep their earlier rules; their readiness is shown for information only.
+
+### 4.11 Settings (Super Admin)
 **Users** (create, reset password, deactivate), **Audit log** (append-only), **Data & exports**
 (CSV). Nothing is hard-deleted from the app: prospects and batches are archived and keep their
 history. **Task overview** (secondary menu) is the older cross-workspace task list.
@@ -310,7 +427,8 @@ published.
 |---|---|---|
 | **Overview** | What needs their action, review progress, key numbers, latest report, recent activity, upcoming meetings | Jump to anything pending |
 | **Review Centre** | Prospects waiting for a decision, and email drafts to approve | **Approve / Reject (with reason) / Request changes / Hold**, one at a time or in bulk. Keyboard shortcuts: `j`/`k` move, `x` select, `a` approve, `r` reject, `c` changes, `h` hold, `?` help |
-| **All Prospects** | Every published prospect with filters; full dossier: research, contacts, evidence, rationale, score, versions | Comment, revisit a decision, export CSV (if enabled) |
+| **All Prospects** | Every published prospect with filters; full dossier: research, how it meets the target profile, contacts with *External verification recorded* (result, provider, date, published or inferred, where published) and the *Documented outreach eligibility assessment*, evidence, rationale, score, versions | Comment, revisit a decision, export CSV (if enabled) |
+| **Research Batches** | Each published batch with its **research assurance** summary (threshold met, verified contacts, eligibility documented, screening) and any client-facing research document | Print or save as PDF |
 | **Outreach Activity** | Log of emails recorded as sent, and planned follow-ups | Read only |
 | **Conversations** | Each prospect's emails and replies with ProdDock's interpretation (a recorded history, not an inbox) | Read; discuss on the prospect's page |
 | **Opportunities and Meetings** | Opportunities and upcoming/past meetings | Comment on meetings |

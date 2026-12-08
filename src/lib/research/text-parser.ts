@@ -9,7 +9,7 @@
  *
  * Anything that cannot be read with confidence is reported, never guessed. The text is data only.
  */
-import { emptyProspect, isoDate, isEmail, type Issue, type ResearchContact, type ResearchProspect, type ResearchSource } from "./format";
+import { CONTACT_V2_EMPTY, SOURCE_V2_DEFAULT, emptyProspect, isoDate, isEmail, type Issue, type ResearchContact, type ResearchProspect, type ResearchSource } from "./format";
 
 export interface TextParseResult {
   template: "prospect_pack" | "labelled" | null;
@@ -104,7 +104,7 @@ export function parseContacts(text: string, issues: Issue[]): ResearchContact[] 
   const notes = rest.join("; ").replace(/\.$/, "").trim() || null;
   const firstClean = first.replace(/\.$/, "").trim();
   const comma = firstClean.indexOf(",");
-  const contact: ResearchContact = { name: null, job_title: null, department: null, email: null, verification: null, profile_url: null, phone: null, source: null, notes, primary: true };
+  const contact: ResearchContact = { name: null, job_title: null, department: null, email: null, verification: null, profile_url: null, phone: null, source: null, notes, primary: true, ...CONTACT_V2_EMPTY };
   if (comma > 0 && looksLikePersonName(firstClean.slice(0, comma))) {
     contact.name = firstClean.slice(0, comma).trim();
     contact.job_title = firstClean.slice(comma + 1).trim() || null;
@@ -137,7 +137,7 @@ export function parseSources(text: string): ResearchSource[] {
       const m = noUrl.match(/^(.*?),\s*([^,]*\d{4})$/);
       const publication = (m ? m[1]! : noUrl).trim() || null;
       const date = m ? isoDate(m[2]!.trim()) : null;
-      return { title: noUrl || url, publication, url, published_on: date, accessed_on: null, finding: null, reliability: null };
+      return { title: noUrl || url, publication, url, published_on: date, accessed_on: null, finding: null, reliability: null, ...SOURCE_V2_DEFAULT };
     });
 }
 
@@ -153,7 +153,7 @@ function applyField(p: ResearchProspect, target: Target, value: string, issues: 
       const e = v.match(/[^\s@<>(),;:]+@[^\s@<>(),;:]+\.[a-z]{2,}/i)?.[0]?.toLowerCase();
       if (!e) { issues.push({ level: "warning", field: "contacts", message: `"${v.slice(0, 60)}" is not an email address and was not used.` }); break; }
       if (p.contacts[0] && !p.contacts[0].email) { p.contacts[0].email = e; p.contacts[0].verification = "requires_verification"; }
-      else p.contacts.push({ name: null, job_title: "Business email", department: null, email: e, verification: "requires_verification", profile_url: null, phone: null, source: null, notes: null, primary: p.contacts.length === 0 });
+      else p.contacts.push({ name: null, job_title: "Business email", department: null, email: e, verification: "requires_verification", profile_url: null, phone: null, source: null, notes: null, primary: p.contacts.length === 0, ...CONTACT_V2_EMPTY });
       break;
     }
     case "approach": p.outreach.suggested_approach = join(p.outreach.suggested_approach, v); break;
@@ -198,7 +198,7 @@ function sourcesFromLinkLine(line: string): ResearchSource[] | null {
     const generic = !label || /^(research\s+)?(source|link|reference|evidence)s?\s*\d*$/i.test(label);
     let host = url;
     try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { /* keep the url */ }
-    return { title: generic ? host : label, publication: null, url, published_on: null, accessed_on: null, finding: null, reliability: null };
+    return { title: generic ? host : label, publication: null, url, published_on: null, accessed_on: null, finding: null, reliability: null, ...SOURCE_V2_DEFAULT };
   });
 }
 

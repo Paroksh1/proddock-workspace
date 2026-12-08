@@ -117,6 +117,37 @@ export async function publishBatch(_prev: ActionResult, fd: FormData): Promise<A
   }
 }
 
+/**
+ * Gate A helper: move every unpublished prospect that fails the campaign's acceptance check out
+ * of this draft batch (batch_id = null). Nothing is deleted; they stay as private drafts.
+ */
+export async function setAsideBlocked(batchId: string): Promise<ActionResult> {
+  const user = await requireStaff();
+  if (!/^[0-9a-f-]{36}$/i.test(batchId)) return { ok: false, error: "Batch not found." };
+  try {
+    const n = await asUser(user.id, async (tx) => {
+      const [b] = await tx<{ workspace_id: string; status: string; title: string }[]>`select workspace_id, status, title from batches where id = ${batchId}`;
+      if (!b) throw new Error("NOT_FOUND: batch");
+      if (!["draft", "ready"].includes(b.status)) throw new Error("INVALID: this batch has already been published");
+      const rows = await tx<{ id: string; organisation_name: string; reason: string | null }[]>`
+        select p.id, p.organisation_name, r->>'reason' as reason
+        from prospects p cross join lateral app.prospect_readiness(p.id) r
+        where p.batch_id = ${batchId} and p.archived_at is null and p.current_version_id is null
+          and (r->>'enforced')::boolean and not (r->>'publish_ok')::boolean`;
+      for (const r of rows) {
+        await tx`update prospects set batch_id = null where id = ${r.id}`;
+        await tx`select app.log_event(${b.workspace_id}::uuid, 'prospect.set_aside', 'prospect', ${r.id}::uuid,
+          ${`${r.organisation_name} set aside from ${b.title}: ${r.reason ?? "does not pass the acceptance check"}`}, null, null, false)`;
+      }
+      return rows.length;
+    });
+    revalidatePath(`/admin/batches/${batchId}`);
+    return { ok: true, message: n === 0 ? "No blocked prospects to set aside." : `${n} prospect${n === 1 ? "" : "s"} set aside as private drafts. Correct them from Qualification review.` };
+  } catch (e) {
+    return { ok: false, error: dbErrorMessage(e) };
+  }
+}
+
 /** Called when a client opens a batch: marks it "under review" (viewing is never treated as approval). */
 export async function markBatchViewed(batchId: string): Promise<void> {
   const user = await requireUser();

@@ -7,6 +7,8 @@ import { PageHeader, Notice, LinkButton } from "@/components/ui";
 import { DossierBody, ScoreBadge, PriorityConfidence } from "@/components/dossier";
 import { formatDate } from "@/lib/format";
 import { PrintButton } from "@/components/client/print-button";
+import { AssuranceSummary } from "@/components/assurance-summary";
+import type { Assurance } from "@/lib/research/assurance";
 
 export const metadata = { title: "Client preview" };
 
@@ -19,9 +21,10 @@ export default async function BatchPreview({ params }: { params: Promise<{ id: s
       select b.title, b.research_date, b.summary, b.targeting_focus, b.observations, b.client_questions, b.client_notes, b.status, c.name as campaign_name, w.name as workspace_name
       from batches b join campaigns c on c.id = b.campaign_id join workspaces w on w.id = b.workspace_id where b.id = ${id}`;
     if (!b) return null;
-    const items = await tx<{ id: string; published: boolean; snap: Snapshot }[]>`
+    const items = await tx<{ id: string; published: boolean; snap: Snapshot; assurance: Assurance | null }[]>`
       select p.id, p.current_version_id is not null as published,
-             coalesce(v.snapshot, app.build_prospect_snapshot(p.id)) as snap
+             coalesce(v.snapshot, app.build_prospect_snapshot(p.id)) as snap,
+             case when v.id is not null then v.assurance else app.version_assurance(p.id) end as assurance
       from prospects p left join prospect_versions v on v.id = p.current_version_id
       where p.batch_id = ${id} and p.archived_at is null order by p.created_at`;
     return { b, items };
@@ -47,6 +50,12 @@ export default async function BatchPreview({ params }: { params: Promise<{ id: s
             {b.client_questions && <div><dt className="text-[12px] text-mute">Questions for you</dt><dd className="whitespace-pre-line">{b.client_questions}</dd></div>}
             {b.client_notes && <div><dt className="text-[12px] text-mute">Notes</dt><dd className="whitespace-pre-line">{b.client_notes}</dd></div>}
           </dl>
+          {items.length > 0 && (
+            <div className="mt-4 rounded-[6px] border border-line px-4 py-3">
+              <p className="eyebrow mb-2">Research assurance</p>
+              <AssuranceSummary items={items.map((i) => i.assurance)} />
+            </div>
+          )}
           <table className="data-table mt-4">
             <thead><tr><th>Organisation</th><th>Project</th><th>Location</th><th>Primary contact</th><th className="text-right">Score</th></tr></thead>
             <tbody>

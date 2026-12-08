@@ -2,6 +2,8 @@
 import { ActionForm, SubmitButton } from "@/components/client/forms";
 import { saveCampaign } from "@/server/actions/campaigns";
 import { SETTING_GROUPS, SETTING_FIELDS, WEEK_DAYS, type CampaignSettings } from "@/lib/campaign-fields";
+import { effectivePolicy } from "@/lib/research/policy";
+import { PolicyFields } from "./policy-fields";
 
 export interface CampaignFormValues {
   id?: string;
@@ -60,6 +62,7 @@ export function CampaignForm({ initial, workspaces, staff }: { initial: Campaign
             <select id="c-appr" name="approvalRequired" defaultValue={String(initial.approvalRequired)} className="field"><option value="true">Required (recommended)</option><option value="false">Not required — client can still hold or reject</option></select></div>
         </div>
       </section>
+      <PolicyFields policy={effectivePolicy(initial.settings as Record<string, unknown>)} isNew={!initial.id} />
       <details className="group" open={Boolean(initial.id)}>
         <summary className="panel cursor-pointer list-none px-5 py-3 text-[14px] font-semibold marker:hidden">
           Advanced settings <span className="font-normal text-mute">— status, owner, dates, outreach approach, exclusions, definitions (optional)</span>

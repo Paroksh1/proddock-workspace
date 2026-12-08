@@ -6,13 +6,12 @@ import clsx from "clsx";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
   Bell, Building2, CalendarClock, CheckCheck, ChevronsUpDown, ClipboardList, FileText, Flag, Gauge, Layers,
-  LayoutGrid, LogOut, Mail, Menu, MessagesSquare, Search, Settings, SlidersHorizontal, Users, X, KeyRound, Eye, Sun, FileUp,
-} from "lucide-react";
+  LayoutGrid, LogOut, Mail, Menu, MessagesSquare, Search, Settings, SlidersHorizontal, Users, X, KeyRound, Eye, Sun, FileUp, ShieldCheck } from "lucide-react";
 
 const ICONS = {
   hq: Gauge, clients: Building2, campaigns: Flag, prospects: Users, batches: Layers, approvals: CheckCheck,
   outreach: Mail, responses: MessagesSquare, meetings: CalendarClock, reports: FileText, notifications: Bell,
-  settings: Settings, overview: LayoutGrid, review: ClipboardList, campaign: SlidersHorizontal, today: Sun, import: FileUp,
+  settings: Settings, overview: LayoutGrid, review: ClipboardList, campaign: SlidersHorizontal, today: Sun, import: FileUp, qualification: ShieldCheck,
 } as const;
 export type IconKey = keyof typeof ICONS;
 

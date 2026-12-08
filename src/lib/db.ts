@@ -58,7 +58,7 @@ export async function asSystem<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
 /** Turn database exceptions raised by workflow functions into user-facing messages. */
 export function dbErrorMessage(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
-  const m = msg.match(/^(PERMISSION|INVALID|NOT_FOUND|OUTREACH_BLOCKED|INTEGRITY|IMMUTABLE|CONFLICT): ?(.*)$/s);
+  const m = msg.match(/^(PERMISSION|INVALID|NOT_FOUND|OUTREACH_BLOCKED|INTEGRITY|IMMUTABLE|CONFLICT|QUALIFICATION|PROTECTED): ?(.*)$/s);
   if (m) {
     if (m[1] === "OUTREACH_BLOCKED") return `Outreach is blocked: ${m[2]}`;
     if (m[1] === "NOT_FOUND") return `Not found: ${m[2]}`;

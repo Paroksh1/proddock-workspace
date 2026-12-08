@@ -28,7 +28,7 @@ export const SETTING_FIELDS: SettingField[] = [
   { key: "priority_cities", label: "Priority cities", kind: "list", group: "targeting", hint: "One per line." },
   { key: "decision_maker_roles", label: "Preferred decision-maker roles", kind: "list", group: "targeting", hint: "One per line." },
   { key: "ideal_characteristics", label: "Ideal company characteristics", kind: "textarea", group: "targeting" },
-  { key: "min_qualification_score", label: "Minimum qualification score", kind: "number", group: "targeting", hint: "Informational. Scores are assigned manually; nothing is approved automatically." },
+  { key: "min_qualification_score", label: "Minimum qualification score", kind: "number", group: "targeting", hint: "Used as the qualification threshold when the campaign has no scorecard threshold. Scores are assigned by ProdDock; nothing is approved automatically." },
   { key: "exclusion_criteria", label: "Exclusion criteria", kind: "textarea", group: "exclusions" },
   { key: "existing_customers_exclude", label: "Existing customers to exclude", kind: "list", group: "exclusions", hint: "One per line. Add them to the exclusion list too, so outreach is blocked." },
   { key: "active_quotations_exclude", label: "Existing active quotations or opportunities to exclude", kind: "list", group: "exclusions", hint: "One per line." },
@@ -51,7 +51,7 @@ export const SETTING_FIELDS: SettingField[] = [
 
 export const WEEK_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export type CampaignSettings = Record<string, string | string[] | number | null>;
+export type CampaignSettings = Record<string, string | string[] | number | null | Record<string, unknown>>;
 
 export function displaySetting(v: unknown): string {
   if (v === null || v === undefined || v === "") return "";

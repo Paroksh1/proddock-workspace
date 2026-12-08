@@ -6,6 +6,7 @@ import { requireStaff } from "@/lib/auth";
 import { asUser, dbErrorMessage } from "@/lib/db";
 import { optText, optDate, firstZodError } from "@/lib/schemas";
 import { SETTING_FIELDS, type CampaignSettings } from "@/lib/campaign-fields";
+import { effectivePolicy, policyChanges, policyFromForm, POLICY_DEFAULTS } from "@/lib/research/policy";
 import type { ActionResult } from "@/lib/action";
 
 const coreSchema = z.object({
@@ -67,6 +68,8 @@ export async function saveCampaign(_prev: ActionResult, fd: FormData): Promise<A
   if (d.endDate && d.startDate && d.endDate < d.startDate) return { ok: false, error: "The end date is before the start date." };
   const { settings, error } = parseSettings(fd);
   if (error) return { ok: false, error };
+  // Qualification & Outreach Policy: kept inside settings so it is versioned with the campaign.
+  const policySubmitted = fd.get("qp.present") === "1";
   let createdId: string | null = null;
   try {
     const res = await asUser(user.id, async (tx) => {
@@ -81,7 +84,15 @@ export async function saveCampaign(_prev: ActionResult, fd: FormData): Promise<A
         if (d.lockVersion !== undefined && cur.lock_version !== d.lockVersion) {
           return { ok: false, error: "Someone else changed this campaign after you opened it. Reload and re-apply your edits." } as ActionResult;
         }
-        const changed: string[] = [];
+        const prevPolicy = effectivePolicy(cur.settings as Record<string, unknown>);
+        if (policySubmitted) {
+          const r = policyFromForm(fd, prevPolicy);
+          if (r.error) return { ok: false, error: r.error } as ActionResult;
+          settings.qualification_policy = r.policy as unknown as Record<string, unknown>;
+        } else if (prevPolicy) {
+          settings.qualification_policy = prevPolicy as unknown as Record<string, unknown>;
+        }
+        const changed: string[] = policyChanges(prevPolicy, effectivePolicy(settings as Record<string, unknown>));
         for (const [k, v] of Object.entries(core)) {
           if (String(cur[k] ?? "") !== String(v ?? "")) changed.push(CORE_LABELS[k] ?? k);
         }
@@ -110,6 +121,10 @@ export async function saveCampaign(_prev: ActionResult, fd: FormData): Promise<A
           null, ${tx.json({ changed_fields: changed, version: row!.settings_version })}, true)`;
         return { ok: true, message: `Saved as version ${row!.settings_version}. Earlier scores and decisions are unchanged.` } as ActionResult;
       }
+      // New campaigns start with the ProdDock standard policy (or the values given in the form).
+      const r = policySubmitted ? policyFromForm(fd, null) : { policy: { ...POLICY_DEFAULTS, adopted_on: new Date().toISOString().slice(0, 10) } };
+      if ("error" in r && r.error) return { ok: false, error: r.error } as ActionResult;
+      settings.qualification_policy = r.policy as unknown as Record<string, unknown>;
       const [row] = await tx<Record<string, unknown>[]>`
         insert into campaigns ${tx({ ...core, workspace_id: d.workspaceId, created_by: user.id } as Record<string, string | boolean | null>)}
         returning *`;
@@ -212,10 +227,12 @@ const exclusionSchema = z.object({
   campaignId: z.string().uuid().optional().or(z.literal("").transform(() => undefined)),
   organisation: optText(300),
   domainOrEmail: optText(300),
-  reason: z.enum(["existing_client", "existing_opportunity", "competitor", "previous_rejection", "opt_out", "not_relevant", "client_requested"]),
+  reason: z.enum(["existing_client", "existing_opportunity", "competitor", "previous_rejection", "opt_out", "not_relevant", "client_requested", "hard_bounce", "complaint"]),
+  level: z.enum(["organisation", "contact"]).default("organisation"),
   notes: optText(2000),
   revisitOn: optDate,
 });
+const SUPPRESSING = ["opt_out", "hard_bounce", "complaint"];
 
 export async function addExclusion(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
   const user = await requireStaff();
@@ -223,11 +240,14 @@ export async function addExclusion(_prev: ActionResult, fd: FormData): Promise<A
   if (!p.success) return { ok: false, error: firstZodError(p.error) };
   const d = p.data;
   if (!d.organisation && !d.domainOrEmail) return { ok: false, error: "Enter an organisation, domain or email address." };
+  if (d.level === "contact" && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(d.domainOrEmail ?? "")) return { ok: false, error: "A contact-level entry needs the exact email address." };
+  const suppression = SUPPRESSING.includes(d.reason);
   try {
     return await asUser(user.id, async (tx) => {
-      await tx`insert into exclusions (workspace_id, campaign_id, organisation, domain_or_email, reason, scope, notes, revisit_on, added_by)
-               values (${d.workspaceId}, ${d.campaignId ?? null}, ${d.organisation}, ${d.domainOrEmail?.toLowerCase() ?? null}, ${d.reason},
-                       ${d.campaignId ? "campaign" : "workspace"}, ${d.notes}, ${d.revisitOn}, ${user.id})`;
+      await tx`insert into exclusions (workspace_id, campaign_id, organisation, domain_or_email, reason, scope, notes, revisit_on, added_by, level, is_suppression, basis, requested_on)
+               values (${d.workspaceId}, ${d.campaignId ?? null}, ${d.level === "contact" ? null : d.organisation}, ${d.domainOrEmail?.toLowerCase() ?? null}, ${d.reason},
+                       ${d.campaignId ? "campaign" : "workspace"}, ${d.notes}, ${suppression ? null : d.revisitOn}, ${user.id}, ${d.level}, ${suppression},
+                       ${suppression ? "Recorded manually by ProdDock" : null}, ${suppression ? new Date().toISOString().slice(0, 10) : null})`;
       await tx`select app.log_event(${d.workspaceId}::uuid, 'exclusion.added', 'exclusion', null,
         ${`Exclusion added: ${d.organisation ?? d.domainOrEmail} (${d.reason.replace(/_/g, " ")}).`}, null, null, false)`;
       return { ok: true, message: "Added to the exclusion list. Outreach to matching prospects is now blocked." };
@@ -246,12 +266,13 @@ export async function liftExclusion(_prev: ActionResult, fd: FormData): Promise<
   if (!reason) return { ok: false, error: "Give a reason for lifting the exclusion." };
   try {
     return await asUser(user.id, async (tx) => {
-      const [e] = await tx<{ workspace_id: string; organisation: string | null; domain_or_email: string | null; reason: string }[]>`
-        select workspace_id, organisation, domain_or_email, reason from exclusions where id = ${id} and lifted_at is null`;
+      const [e] = await tx<{ workspace_id: string; organisation: string | null; domain_or_email: string | null; reason: string; is_suppression: boolean }[]>`
+        select workspace_id, organisation, domain_or_email, reason, is_suppression from exclusions where id = ${id} and lifted_at is null`;
       if (!e) return { ok: false, error: "Exclusion not found or already lifted." };
-      if (e.reason === "opt_out") {
+      if (e.reason === "opt_out" || e.is_suppression) {
         const [perm] = await tx<{ ok: boolean }[]>`select app.is_super_admin() as ok`;
-        if (!perm?.ok) return { ok: false, error: "Only a super admin can lift an opt-out." };
+        if (!perm?.ok) return { ok: false, error: "Only a super admin can lift a suppression." };
+        if (reason.length < 10) return { ok: false, error: "Record the documented basis for lifting this suppression (for example, the date and form of the recipient's renewed consent)." };
       }
       await tx`update exclusions set lifted_at = now(), lifted_by = ${user.id}, lift_reason = ${reason} where id = ${id}`;
       await tx`select app.log_event(${e.workspace_id}::uuid, 'exclusion.lifted', 'exclusion', ${id}::uuid,

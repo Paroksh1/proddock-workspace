@@ -11,9 +11,11 @@ import {
   RESEARCH_STATUS, APPROVAL_STATUS, OUTREACH_STATUS, OUTCOME, DECISION, REJECTION_REASONS, OUTREACH_KIND, RESPONSE_CATEGORY,
   QA_STATUS, BATCH_STATUS, labelOf,
 } from "@/lib/labels";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime, safeUrl } from "@/lib/format";
 import { ProspectActions } from "./prospect-actions";
 import { AttachmentPanel } from "./attachments";
+import { VerificationForm, EligibilityForm, QualificationFields } from "./qualification-forms";
+import { READINESS_LABEL, READINESS_TONE, FLAG_LABEL, VERIFICATION_LABEL, ELIGIBILITY_LABEL, type Readiness, type VerificationStatus, type EligibilityStatus } from "@/lib/research/verification";
 
 export const metadata = { title: "Prospect" };
 
@@ -64,7 +66,22 @@ export default async function ProspectDossier({ params, searchParams }: { params
     const attachments = await tx<{ id: string; filename: string; size_bytes: number | null; client_visible: boolean; created_at: string }[]>`
       select id, filename, size_bytes, client_visible, created_at from attachments where prospect_id = ${id} and archived_at is null order by created_at`;
     const comments = await loadComments(tx, "prospect", id);
-    return { p, snap, block, internal, versions, decisions, scores, events, responses, drafts, opportunities, meetings, audit, attachments, comments };
+    const [{ readiness }] = await tx<{ readiness: Readiness }[]>`select app.prospect_readiness(${id}::uuid) as readiness`;
+    const qContacts = await tx<{ id: string; full_name: string | null; job_title: string | null; email: string | null; is_primary: boolean; email_type: string | null;
+      email_publication: string | null; email_source_url: string | null; email_discovery_method: string | null; role_status: string | null; role_checked_on: string | null }[]>`
+      select id, full_name, job_title, email, is_primary, email_type, email_publication, email_source_url, email_discovery_method, role_status, role_checked_on
+      from prospect_contacts where prospect_id = ${id} order by is_primary desc, sort, created_at`;
+    const verifications = await tx<{ id: string; email: string; provider: string | null; provider_result: string | null; status: string; verified_at: string | null;
+      origin: string; is_illustrative: boolean; recorded_at: string; by: string | null; provider_reference: string | null; evidence: string | null }[]>`
+      select v.id, v.email, v.provider, v.provider_result, v.status, v.verified_at, v.origin, v.is_illustrative, v.recorded_at, pr.full_name as by, v.provider_reference, v.evidence
+      from email_verifications v left join profiles pr on pr.id = v.recorded_by where v.prospect_id = ${id} order by v.verified_at desc nulls last, v.recorded_at desc`;
+    const assessments = await tx<{ id: string; email: string; status: string; recipient_jurisdiction: string | null; framework: string | null; basis: string | null;
+      explanation: string | null; assessed_on: string | null; assessed_by: string | null; unresolved_concerns: string | null; review_by: string | null;
+      human_review_required: boolean; visibility: string; origin: string; is_illustrative: boolean; recorded_at: string }[]>`
+      select id, email, status, recipient_jurisdiction, framework, basis, explanation, assessed_on, assessed_by, unresolved_concerns, review_by,
+        human_review_required, visibility, origin, is_illustrative, recorded_at
+      from eligibility_assessments where prospect_id = ${id} order by recorded_at desc`;
+    return { p, snap, readiness, qContacts, verifications, assessments, block, internal, versions, decisions, scores, events, responses, drafts, opportunities, meetings, audit, attachments, comments };
   });
   if (!data) notFound();
   const { p, snap } = data;
@@ -75,6 +92,7 @@ export default async function ProspectDossier({ params, searchParams }: { params
 
   const tabs = [
     { key: "research", label: "Research" },
+    { key: "qualification", label: "Qualification" },
     { key: "outreach", label: "Outreach", count: data.events.length },
     { key: "conversation", label: "Conversation", count: data.responses.length },
     { key: "discussion", label: "Discussion", count: openThreads },
@@ -122,6 +140,84 @@ export default async function ProspectDossier({ params, searchParams }: { params
                 Working copy. {published ? `The client sees version ${p.current_version_number}, published ${formatDateTime(p.last_published_at, tz)}.` : "Not yet published to the client."}
               </p>
               <DossierBody s={snap} attachmentHref={(aid) => `/api/attachments/${aid}`} />
+            </div>
+          )}
+
+          {tab === "qualification" && (
+            <div className="space-y-4">
+              <Section title="Readiness" description={data.readiness?.enforced ? "Derived from the stored records against the campaign's qualification and outreach policy." : "This campaign has not adopted the qualification policy: shown for information, not enforced."}>
+                {data.readiness && (
+                  <div className="text-[13px]">
+                    <p className="flex flex-wrap items-center gap-2">
+                      <Pill tone={READINESS_TONE[data.readiness.state] === "info" ? "muted" : READINESS_TONE[data.readiness.state]}>{READINESS_LABEL[data.readiness.state]}</Pill>
+                      <span className="text-mute">Client publication: {data.readiness.publish_ok ? "allowed" : "blocked"} · Outreach: {data.readiness.outreach_ok ? "allowed" : "blocked"}</span>
+                      {data.readiness.threshold != null && <span className="text-mute">· threshold {data.readiness.threshold}</span>}
+                    </p>
+                    {data.readiness.reason && <p className="mt-1">{data.readiness.reason}</p>}
+                    {data.readiness.email && <p className="mt-1 text-mute">Checked address: {data.readiness.email}</p>}
+                    {data.readiness.flags.length > 0 && <p className="mt-1 text-faint">{data.readiness.flags.map((f) => FLAG_LABEL[f]).join(" · ")}</p>}
+                  </div>
+                )}
+              </Section>
+              <Section title="Commercial qualification">
+                <QualificationFields prospectId={id} match={p.target_profile_match} reasoning={p.qualification_reasoning} />
+              </Section>
+              <Section title="Contacts and addresses">
+                {data.qContacts.length === 0 ? <EmptyState compact title="No contacts recorded." /> : (
+                  <ul className="space-y-3 text-[13px]">
+                    {data.qContacts.map((c) => {
+                      const vs = data.verifications.filter((v) => c.email && v.email.toLowerCase() === c.email.toLowerCase());
+                      const es = data.assessments.filter((a) => c.email && a.email.toLowerCase() === c.email.toLowerCase());
+                      const bounced = vs.some((v) => v.origin === "delivery_failure");
+                      return (
+                        <li key={c.id} className="rounded-[6px] border border-line px-3 py-2.5">
+                          <p className="font-medium">{[c.full_name, c.job_title].filter(Boolean).join(", ") || "Unnamed contact"}{c.is_primary ? " (primary)" : ""}
+                            {bounced && <Pill tone="negative" className="ml-2">Hard bounce recorded</Pill>}</p>
+                          <p className="text-mute">{c.email ?? "No email"}{c.email_type ? ` · ${c.email_type === "role_based" ? "role-based" : "named"}` : ""}
+                            {c.email_publication ? ` · ${c.email_publication.replace("_", " ")}` : ""}{c.email_discovery_method ? ` · found by ${c.email_discovery_method}` : ""}
+                            {c.role_status ? ` · role ${c.role_status.replace(/_/g, " ")}${c.role_checked_on ? ` (${formatDate(c.role_checked_on)})` : ""}` : ""}</p>
+                          {safeUrl(c.email_source_url) && <p className="text-[12px]"><a className="link" href={safeUrl(c.email_source_url)!} target="_blank" rel="noreferrer noopener">Where the address is published</a></p>}
+                          <p className="mt-2 text-[12px] font-medium text-mute">External verification history</p>
+                          {vs.length === 0 ? <p className="text-[12.5px] text-faint">No external verification recorded.</p> : (
+                            <ul className="space-y-0.5 text-[12.5px]">
+                              {vs.map((v) => (
+                                <li key={v.id}>
+                                  <Pill tone={v.status === "valid" ? "positive" : ["invalid", "spam_trap", "abuse", "disposable"].includes(v.status) ? "negative" : "caution"}>{VERIFICATION_LABEL[v.status as VerificationStatus] ?? v.status}</Pill>{" "}
+                                  {v.provider ?? <span className="text-negative">provider missing</span>} reported &quot;{v.provider_result ?? "—"}&quot; {v.verified_at ? `on ${formatDateTime(v.verified_at, tz)}` : <span className="text-negative">(no check date)</span>}
+                                  <span className="text-faint"> · {v.origin === "delivery_failure" ? "from a delivery failure" : v.origin}{v.by ? ` by ${v.by}` : ""}{v.provider_reference ? ` · ref ${v.provider_reference}` : ""}</span>
+                                  {v.is_illustrative && <Pill tone="muted" className="ml-1">Illustrative</Pill>}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          <p className="mt-2 text-[12px] font-medium text-mute">Outreach eligibility assessments</p>
+                          {es.length === 0 ? <p className="text-[12.5px] text-faint">No eligibility assessment recorded.</p> : (
+                            <ul className="space-y-1 text-[12.5px]">
+                              {es.map((a) => (
+                                <li key={a.id}>
+                                  <Pill tone={a.status === "eligible" ? "positive" : ["ineligible", "suppressed"].includes(a.status) ? "negative" : "caution"}>{ELIGIBILITY_LABEL[a.status as EligibilityStatus] ?? a.status}</Pill>{" "}
+                                  {[a.recipient_jurisdiction, a.framework].filter(Boolean).join(" · ")}{a.assessed_on ? ` · assessed ${formatDate(a.assessed_on)}` : ""}{a.assessed_by ? ` by ${a.assessed_by}` : ""}
+                                  {a.basis && <span className="block text-mute">Basis: {a.basis}</span>}
+                                  {a.explanation && <span className="block text-mute">{a.explanation}{a.visibility === "client" ? " (shown to the client)" : ""}</span>}
+                                  {a.unresolved_concerns && <span className="block text-caution">Unresolved: {a.unresolved_concerns}</span>}
+                                  {a.review_by && <span className="block text-faint">Review by {formatDate(a.review_by)}</span>}
+                                  {a.is_illustrative && <Pill tone="muted">Illustrative</Pill>}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {!p.archived_at && (
+                  <div className="mt-4 space-y-3 border-t border-line pt-3">
+                    <VerificationForm prospectId={id} contacts={data.qContacts.filter((c) => c.email).map((c) => ({ id: c.id, label: `${c.email}${c.full_name ? ` (${c.full_name})` : ""}` }))} />
+                    <EligibilityForm prospectId={id} defaultJurisdiction={p.country} contacts={data.qContacts.filter((c) => c.email).map((c) => ({ id: c.id, label: `${c.email}${c.full_name ? ` (${c.full_name})` : ""}` }))} />
+                  </div>
+                )}
+              </Section>
             </div>
           )}
 

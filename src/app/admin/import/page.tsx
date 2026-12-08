@@ -64,7 +64,7 @@ export default async function ImportResearchPage({ searchParams }: { searchParam
         actions={<LinkButton href="/admin/prospects/new">Quick add one prospect</LinkButton>} />
       <PageHelp
         purpose="turn finished research into draft prospects in one step."
-        todo={<>Choose the campaign, paste Claude&apos;s JSON (or upload a JSON, spreadsheet, PDF, Word or text file), fix anything flagged in the preview, untick rows you don&apos;t want, and import. Then open the batch to review and publish.</>}
+        todo={<>Choose the campaign, paste the external research project&apos;s 2.0 JSON (or upload a JSON, spreadsheet, PDF, Word or text file), check the summary and the rows needing attention, fix anything flagged, and import. Records that fail the campaign&apos;s acceptance check are kept privately for correction; rejected candidates and the QC report are stored privately. Then open the batch to review and publish.</>}
         client="Nothing yet. Imported prospects are drafts; the client sees them only after you publish the batch."
         visibility="draft"
       >

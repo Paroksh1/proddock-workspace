@@ -30,6 +30,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     { href: "/admin/campaigns", label: "Campaigns", icon: "campaigns" },
     { href: "/admin/prospects", label: "Prospects", icon: "prospects" },
     { href: "/admin/batches", label: "Research Batches", icon: "batches" },
+    { href: "/admin/qualification", label: "Qualification Review", icon: "qualification" },
     { href: "/admin/approvals", label: "Client Approvals", icon: "approvals", count: counts.approvals },
     { href: "/admin/outreach", label: "Outreach Desk", icon: "outreach", count: counts.ready },
     { href: "/admin/responses", label: "Responses", icon: "responses", count: counts.responses },

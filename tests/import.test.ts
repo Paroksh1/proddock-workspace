@@ -80,7 +80,11 @@ async function member(ws: string, u: TestUser, role: "operations" | "client_revi
 async function newCampaign(ws: string, name: string, extra: Record<string, string> = {}) {
   const r = await run(() => saveCampaign({ ok: false }, form({ workspaceId: ws, name, status: "active", approvalRequired: "true", messageApprovalRequired: "false", "s.daily_research_target": "30", "s.client_timezone": TZ, ...extra })));
   expect(r, JSON.stringify(r)).toHaveProperty("redirect");
-  return (r as { redirect: string }).redirect.match(/campaigns\/([0-9a-f-]{36})/)![1]!;
+  const id = (r as { redirect: string }).redirect.match(/campaigns\/([0-9a-f-]{36})/)![1]!;
+  // Version 1 imports into a campaign created before the Qualification & Outreach Policy (legacy rules).
+  // The policy itself is covered in tests/qualification.test.ts.
+  await sql`update campaigns set settings = settings - 'qualification_policy' where id = ${id}`;
+  return id;
 }
 
 /** 30 complete records plus four edge cases, in the documented proddock.research.v1 format. */
@@ -356,7 +360,10 @@ describe("Review, publish, approve, outreach, report", () => {
     expect(matched.find((m) => m.message.organisation === "Unknown Org")!.status).toBe("unmatched");
 
     actAs(ops);
-    const at = toLocalInput(new Date(Date.now() - 30 * 60_000), TZ);
+    // Backdate within today (workspace time) so the daily report counts it even just after midnight.
+    const sinceMidnight = (() => { const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()).split(":").map(Number); return (h! * 60 + m!) * 60_000; })();
+    const back = Math.max(60_000, Math.min(30 * 60_000, sinceMidnight - 60_000));
+    const at = toLocalInput(new Date(Date.now() - back), TZ);
     const t0 = performance.now();
     const perRow = matched.filter((m) => m.status === "matched").map((m) => ({ prospectId: (m as { prospectId: string }).prospectId, subject: m.message.subject ?? undefined, body: m.message.body ?? undefined }));
     const out = await bulkRecordOutreach({ prospectIds: approve, kind: "initial", occurredAt: at, senderEmail: "outreach@proddock.example", nextFollowUpOn: ymdInTz(new Date(Date.now() + 4 * 86400_000), TZ), rows: perRow, confirmed: true });
@@ -376,7 +383,7 @@ describe("Review, publish, approve, outreach, report", () => {
     const fu = await bulkRecordOutreach({ prospectIds: approve.slice(0, 3), kind: "follow_up_date", nextFollowUpOn: ymdInTz(new Date(Date.now() + 7 * 86400_000), TZ), confirmed: true });
     expect(fu.ok, fu.error).toBe(true);
 
-    const reply = await recordResponse({ ok: false }, form({ prospectId: approve[0]!, receivedAt: toLocalInput(new Date(Date.now() - 5 * 60_000), TZ), category: "positive_interest", content: "Interested. Please send details." }));
+    const reply = await recordResponse({ ok: false }, form({ prospectId: approve[0]!, receivedAt: toLocalInput(new Date(Date.now() - Math.min(5 * 60_000, back / 2)), TZ), category: "positive_interest", content: "Interested. Please send details." }));
     expect(reply.ok, reply.error).toBe(true);
 
     // Daily report drafted from records.

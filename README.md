@@ -17,6 +17,7 @@ by hand, and **each client** reviews, approves and follows it.
 | Campaigns | Campaign settings (targeting, exclusions, approach, rhythm, success), versioned; scorecards, versioned | Campaign Settings page with history and comments |
 | Research | **Import Research**: paste Claude's JSON (copyable prompt and schema), or upload JSON / CSV / XLSX / PDF / DOCX / TXT / MD; validate, edit in a preview, import as drafts into today's batch, idempotent, with import history. **Quick add** (only the name required) and the full prospect form; duplicate and exclusion checks; duplicate/print/archive | All Prospects with full dossier and version history |
 | Batches | Today's draft batch created automatically; pre-publish checks per prospect with in-place edit; one-step publish with one grouped client notification; supplements; revisions | Batch pages with summary, questions and feedback |
+| Qualification | Per-campaign **Qualification & Outreach Policy** (versioned); external verification records and documented eligibility assessments per address (append-only history); server-derived readiness; Gate A at publication, Gate B before outreach; **Qualification Review** (needs information, legacy records, private rejected-candidate log, bulk verification CSV); research context export (JSON / Markdown / prompt); QC reports stored per import; batch assurance summary; protected suppressions; hard-bounce handling | Verification and eligibility summary on each prospect; research assurance summary on each batch |
 | Review | Client Approvals overview and discussions | Review Centre: approve / reject / request changes / hold, bulk actions, keyboard shortcuts, email-draft approval |
 | Outreach | Outreach Desk: bulk record initial / follow-up / next follow-up date / scheduled / delivery failed / pause with shared fields and a per-prospect message; message import (JSON/CSV) with matching; quick response per row; drafts and client draft approval; blocking rules | Outreach Activity log and planned follow-ups |
 | Replies | Responses with category, interpretation and next action; unsubscribe → do-not-contact | Conversations (recorded history) |
@@ -67,7 +68,7 @@ supabase/migrations/   schema, security (RLS), workflow functions, storage, hard
 scripts/               admin bootstrap, local test logins, development seed
 tests/                 end-to-end scenario tests (A–L) and unit tests
 docs/USER-GUIDE.md     how to use the app
-docs/RESEARCH-FORMAT.md  the Claude prompt, JSON schema and import rules
+docs/RESEARCH-FORMAT.md  schema 2.0 (and v1): research instructions, JSON schema, example, context export, import rules
 ```
 
 ---
@@ -94,6 +95,7 @@ npx supabase start
 | `DATABASE_URL` | `postgresql://postgres:postgres@127.0.0.1:54322/postgres` |
 | `APP_URL` | `http://localhost:3150` |
 | `ALLOW_SAMPLE_SEED` | `false` (keep it false; see below) |
+| `ALLOW_ILLUSTRATIVE_DATA` | unset. Set to `1` only in development to import research files marked `"illustrative": true` (the example file and the tests). Never in production. |
 
 Apply the migrations (first time, or to start from an empty database):
 
@@ -157,6 +159,7 @@ sample data removed.
    - `DATABASE_POOL_SIZE`: `2` (serverless functions each keep a small pool)
    - `APP_URL`: your production URL, e.g. `https://app.proddock.cloud`
    - `ALLOW_SAMPLE_SEED`: `false`
+   - `ALLOW_ILLUSTRATIVE_DATA`: leave unset
 3. Deploy, then **bootstrap the first admin** against production from your machine. Put the
    production values in your shell environment or a temporary `.env.local`, then run:
    ```bash
@@ -195,7 +198,7 @@ Results from the latest run, against the production build (`npm run build`, serv
 | `npm run typecheck` | Passes, no errors |
 | `npm run lint` | Passes, no errors or warnings |
 | `npm run build` | Succeeds |
-| `npm test` | **39 of 39 passed**: 21 scenario tests (Scenarios A–L), 10 import and admin-workflow tests, 8 unit tests |
+| `npm test` | **63 of 63 passed**: scenario tests (Scenarios A–L), import and admin-workflow tests, unit tests, and 20 qualification tests covering the 24 required acceptance scenarios |
 
 The scenario tests run the app's real server actions against the local database with row-level
 security on, as generated test users, and delete everything they create. They cover:
@@ -221,6 +224,18 @@ versions; client approval; bulk outreach with per-prospect messages and message 
 the auto-drafted daily report and its stored metrics; campaign duplication; Quick Add with only a
 name; and two real prospect-pack PDFs read locally, when their paths are set in `TEST_PACK_PDF` and
 `TEST_LINKED_PACK_PDF` (skipped otherwise; client documents are never stored in the repo).
+
+The qualification tests (`tests/qualification.test.ts`) cover the 24 acceptance scenarios of the
+qualification, verification and compliance upgrade with illustrative records only (marked
+`illustrative`, on sample prospects, imported with `ALLOW_ILLUSTRATIVE_DATA=1` set inside the test):
+invalid, unassessed, catch-all, inferred-where-forbidden and mixed-address prospects held back; a
+verified role-based address accepted; publication blocked by Gate A and "set aside"; assurance stored
+at publish; outreach readiness after approval; staleness and re-verification; opt-out suppression
+(contact level, protected from deletion and re-import); idempotent re-import; rejected candidates and
+QC data kept from the client (including the CSV export and client pages over HTTP); legacy records not
+shown as verified and approvals kept when a policy is adopted; 30 complete records imported with no
+manual entry; the research context export; cross-workspace denial; audited exceptions; unsupported
+provider results; hard bounces; bulk verification CSV; and a check that no email-sending code exists.
 
 HTTP-level checks run only when the app is up. To run them:
 
@@ -261,8 +276,18 @@ not been reviewed visually yet**: only its markup is checked by the tests.
     reconstructed from prose.
   - Emails are taken only where printed; nothing is inferred from names or domains.
   - Limits: 10 MB per file, 200 PDF pages, 500 prospects or spreadsheet rows per import.
-- **Spreadsheets** carry at most three contacts and three sources per row, and no findings or
-  per-criterion justifications. Use JSON for complete records.
+- **Spreadsheets** carry at most three contacts and three sources per row, one verification and one
+  eligibility assessment (first contact only), and no findings, per-criterion justifications,
+  verification history, internal sources or QC report. Use the 2.0 JSON for complete records.
+- **Verification and eligibility are recorded, not performed.** The CRM never contacts a verification
+  provider and stores no provider keys; it checks that what the external research recorded is
+  complete, current and attached to the right address. Eligibility assessments are ProdDock's
+  documented reasoning, not a legal determination.
+- **Readiness is derived on request** (`app.prospect_readiness`) and the Today and Qualification
+  Review pages compute it per prospect. Very large campaigns (thousands of active prospects) may make
+  those pages slower; there is no background job.
+- **Document import does not read verification or eligibility** from PDF or Word text. Import the
+  structured JSON that accompanies a research PDF and attach the PDF to the batch.
 - **Scorecard criteria are met or not met.** A breakdown with partial points (2 of 3) is kept as an
   overall score with the breakdown in the score note.
 - **Outreach message import** only matches prospects shown in the current Outreach Desk view and

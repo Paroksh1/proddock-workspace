@@ -185,6 +185,9 @@ export function ExclusionForm({ workspaceId, campaigns }: { workspaceId: string;
         <div><label className="label" htmlFor="x-dom">Domain or email</label><input id="x-dom" name="domainOrEmail" className="field" placeholder="example.com" /></div>
         <div><label className="label" htmlFor="x-reason">Reason</label>
           <select id="x-reason" name="reason" className="field">{options(EXCLUSION_REASON).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
+        <div><label className="label" htmlFor="x-level">Level</label>
+          <select id="x-level" name="level" className="field"><option value="organisation">Organisation (name, website domain or email domain)</option><option value="contact">One contact address only</option></select>
+          <p className="hint">Opt-outs, hard bounces and complaints become suppressions: imports can never clear them.</p></div>
         <div><label className="label" htmlFor="x-scope">Applies to</label>
           <select id="x-scope" name="campaignId" className="field"><option value="">All campaigns in this workspace</option>{campaigns.map((c) => <option key={c.id} value={c.id}>Only {c.name}</option>)}</select></div>
         <div><label className="label" htmlFor="x-rev">Revisit on</label><input id="x-rev" name="revisitOn" type="date" className="field" /></div>

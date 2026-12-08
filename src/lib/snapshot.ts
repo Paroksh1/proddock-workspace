@@ -17,7 +17,7 @@ export interface Snapshot {
     | "opportunity_summary" | "project_identified" | "relevance" | "why_now" | "relevant_service" | "business_requirement"
     | "project_stage" | "timeframe" | "commercial_opportunity" | "risks" | "competitor_relationship" | "needs_verification",
     string | null
-  >;
+  > & { qualification_reasoning?: string | null };
   findings: { statement: string; basis: "confirmed" | "reported" | "hypothesis"; source?: string | null }[];
   rationale: Record<
     | "primary_reason" | "positioning" | "personalisation_angle" | "value_proposition" | "opening_approach" | "client_service"
@@ -49,6 +49,13 @@ export interface Snapshot {
     relevance: string | null;
     is_primary: boolean;
     last_verified_on: string | null;
+    /** Present on snapshots published after verification records were introduced. */
+    email_type?: "named" | "role_based" | null;
+    email_publication?: "published" | "inferred" | "other_approved" | null;
+    email_source_url?: string | null;
+    role_status?: string | null;
+    verification?: { status: string; provider: string | null; verified_at: string | null; origin: string; illustrative: boolean } | null;
+    eligibility?: { status: string; assessed_on: string | null; recipient_jurisdiction: string | null; framework: string | null; summary: string | null; illustrative: boolean } | null;
   }[];
   evidence: {
     id: string;
@@ -60,6 +67,7 @@ export interface Snapshot {
     finding: string | null;
     reliability: string;
     note: string | null;
+    related_kind?: string | null;
   }[];
   attachments: { id: string; filename: string; size_bytes: number | null }[];
 }

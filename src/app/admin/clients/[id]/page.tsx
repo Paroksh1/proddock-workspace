@@ -32,8 +32,8 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         and not exists (select 1 from workspace_members m where m.user_id = p.id and m.workspace_id = ${id})
         and (global_role <> 'client' or not exists (select 1 from workspace_members m2 where m2.user_id = p.id))
       order by full_name` : [];
-    const exclusions = await tx<{ id: string; organisation: string | null; domain_or_email: string | null; reason: string; scope: string; campaign_name: string | null; notes: string | null; revisit_on: string | null; added_at: string; added_by: string | null; lifted_at: string | null; lift_reason: string | null }[]>`
-      select e.id, e.organisation, e.domain_or_email, e.reason, e.scope, c.name as campaign_name, e.notes, e.revisit_on, e.added_at, pr.full_name as added_by, e.lifted_at, e.lift_reason
+    const exclusions = await tx<{ id: string; organisation: string | null; domain_or_email: string | null; reason: string; scope: string; campaign_name: string | null; notes: string | null; revisit_on: string | null; added_at: string; added_by: string | null; lifted_at: string | null; lift_reason: string | null; level: string; is_suppression: boolean; requested_on: string | null }[]>`
+      select e.id, e.organisation, e.domain_or_email, e.reason, e.scope, c.name as campaign_name, e.notes, e.revisit_on, e.added_at, pr.full_name as added_by, e.lifted_at, e.lift_reason, e.level, e.is_suppression, e.requested_on::text
       from exclusions e left join campaigns c on c.id = e.campaign_id left join profiles pr on pr.id = e.added_by
       where e.workspace_id = ${id} order by e.lifted_at nulls first, e.added_at desc`;
     return { w: w!, campaigns, members, people, exclusions };
@@ -112,10 +112,10 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
                     <tr key={e.id} className={e.lifted_at ? "opacity-60" : undefined}>
                       <td><span className="font-medium">{e.organisation ?? e.domain_or_email}</span>{e.organisation && e.domain_or_email && <span className="block text-[12px] text-mute">{e.domain_or_email}</span>}
                         {e.notes && <span className="block text-[12px] text-mute">{e.notes}</span>}</td>
-                      <td><StatusPill map={EXCLUSION_REASON} value={e.reason} />{e.revisit_on && <span className="block text-[12px] text-mute">Revisit {formatDate(e.revisit_on)}</span>}</td>
+                      <td><StatusPill map={EXCLUSION_REASON} value={e.reason} />{e.is_suppression && <span className="block text-[12px] font-medium text-negative">Suppression · {e.level === "contact" ? "this address only" : "whole organisation"}{e.requested_on ? ` · requested ${formatDate(e.requested_on)}` : ""}</span>}{e.revisit_on && <span className="block text-[12px] text-mute">Revisit {formatDate(e.revisit_on)}</span>}</td>
                       <td className="text-[12.5px]">{e.scope === "campaign" ? e.campaign_name : "Whole workspace"}</td>
                       <td className="text-[12.5px] text-mute">{timeAgo(e.added_at)}{e.added_by ? ` · ${e.added_by}` : ""}</td>
-                      <td className="text-right text-[12.5px]">{e.lifted_at ? <span className="text-mute">Lifted: {e.lift_reason}</span> : (e.reason !== "opt_out" || user.isSuperAdmin) ? <LiftExclusionButton id={e.id} label={e.organisation ?? e.domain_or_email ?? ""} /> : <span className="text-faint" title="Only a super admin can lift an opt-out.">Opt-out</span>}</td>
+                      <td className="text-right text-[12.5px]">{e.lifted_at ? <span className="text-mute">Lifted: {e.lift_reason}</span> : (!(e.reason === "opt_out" || e.is_suppression) || user.isSuperAdmin) ? <LiftExclusionButton id={e.id} label={e.organisation ?? e.domain_or_email ?? ""} /> : <span className="text-faint" title="Only a super admin can lift a suppression, with a documented basis.">Suppressed</span>}</td>
                     </tr>
                   ))}</tbody>
                 </table>

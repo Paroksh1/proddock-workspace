@@ -59,3 +59,24 @@ describe("form schemas", () => {
     expect(r.success).toBe(false);
   });
 });
+
+describe("spreadsheet assurance columns", () => {
+  it("maps verification, publication and eligibility onto the first contact", async () => {
+    const { autoMap, tableToResearch } = await import("@/lib/research/table-map");
+    const headers = ["organisation_name", "contact_name", "contact_email", "contact_email_type", "contact_email_publication",
+      "contact_email_source_url", "verification_provider", "verification_result", "verification_status", "verified_at",
+      "eligibility_status", "recipient_jurisdiction", "eligibility_basis", "eligibility_explanation", "eligibility_assessed_on"];
+    const row = ["Example Org", "A Person", "A.Person@Example.com", "named", "Published", "https://example.com/team",
+      "Example Verifier", "deliverable", "valid", "2026-12-01T10:00:00Z", "eligible", "GB", "legitimate_interests",
+      "Named business contact for the relevant function.", "2026-12-02"];
+    const [p] = tableToResearch([row], autoMap(headers));
+    const c = p!.contacts[0]!;
+    expect(c.email).toBe("a.person@example.com");
+    expect(c.email_type).toBe("named");
+    expect(c.email_discovery?.publication).toBe("published");
+    expect(c.verifications?.[0]?.status).toBe("valid");
+    expect(c.verifications?.[0]?.provider).toBe("Example Verifier");
+    expect(c.eligibility?.status).toBe("eligible");
+    expect(c.eligibility?.recipient_jurisdiction).toBe("GB");
+  });
+});

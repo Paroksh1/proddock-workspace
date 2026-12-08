@@ -78,6 +78,12 @@ export function RecordEventForm({ prospectId, tz, now, contacts, draft, senderDe
           <div className="sm:col-span-2"><label className="label" htmlFor="e-subj">Subject</label><input id="e-subj" name="subject" defaultValue={draft?.subject ?? ""} className="field" /></div>
           <div className="sm:col-span-2"><label className="label" htmlFor="e-body">Message as sent</label><textarea id="e-body" name="body" rows={4} defaultValue={draft?.body ?? ""} className="field" /><p className="hint">Prefilled from the current draft. Adjust it if what was sent differed.</p></div>
         </>}
+        {kind === "delivery_failed" && <>
+          <div><label className="label" htmlFor="e-bto">Address that failed</label><input id="e-bto" name="recipientEmail" type="email" defaultValue={draft?.recipient_email ?? primary?.email ?? ""} required className="field" /></div>
+          <div><label className="label" htmlFor="e-btype">Bounce type</label>
+            <select id="e-btype" name="bounceType" defaultValue="hard" className="field"><option value="hard">Hard bounce (address does not exist / rejected)</option><option value="soft">Soft bounce (temporary)</option><option value="unknown">Not known</option></select>
+            <p className="hint">A hard bounce restricts this address until a later qualifying verification is recorded. Earlier verification records are kept.</p></div>
+        </>}
         {kind === "status_update" && (
           <div><label className="label" htmlFor="e-status">New outreach status</label>
             <select id="e-status" name="statusTarget" className="field" required>

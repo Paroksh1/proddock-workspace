@@ -34,7 +34,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
             (select pc.full_name from prospect_contacts pc where pc.prospect_id = p.id order by pc.is_primary desc, pc.sort limit 1) as contact_name,
             (select pc.job_title from prospect_contacts pc where pc.prospect_id = p.id order by pc.is_primary desc, pc.sort limit 1) as contact_title,
             (select pc.email from prospect_contacts pc where pc.prospect_id = p.id order by pc.is_primary desc, pc.sort limit 1) as contact_email,
-            (select pc.verification_status from prospect_contacts pc where pc.prospect_id = p.id order by pc.is_primary desc, pc.sort limit 1) as contact_verification,
+            (select v.status from prospect_contacts pc join email_verifications v on v.prospect_id = p.id and v.email_normalized = pc.email_normalized
+               where pc.prospect_id = p.id order by pc.is_primary desc, pc.sort, v.verified_at desc nulls last limit 1) as external_verification,
+            (select v.provider || ' ' || to_char(v.verified_at at time zone 'UTC', 'YYYY-MM-DD') from prospect_contacts pc join email_verifications v on v.prospect_id = p.id and v.email_normalized = pc.email_normalized
+               where pc.prospect_id = p.id order by pc.is_primary desc, pc.sort, v.verified_at desc nulls last limit 1) as verified_by_on,
+            (select a.status from prospect_contacts pc join eligibility_assessments a on a.prospect_id = p.id and a.email_normalized = pc.email_normalized
+               where pc.prospect_id = p.id order by pc.is_primary desc, pc.sort, a.recorded_at desc limit 1) as eligibility_assessment,
+            app.prospect_readiness(p.id)->>'state' as readiness,
+            p.research_model,
             p.next_follow_up_on, p.first_published_at, p.updated_at
           from prospects p join campaigns c on c.id = p.campaign_id left join batches b on b.id = p.batch_id
           where p.workspace_id = ${wsId} and p.archived_at is null order by p.organisation_name`;
@@ -43,12 +50,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
       } else {
         const data = await tx<{ snapshot: Snapshot; approval_status: string; outreach_status: string; outcome: string; current_version_number: number; first_published_at: string }[]>`
           select snapshot, approval_status, outreach_status, outcome, current_version_number, first_published_at from client_prospects where workspace_id = ${wsId} order by organisation_name`;
-        headers = ["Organisation", "Project", "Website", "Category", "City", "Country", "Priority", "Score", "Primary contact", "Contact title", "Contact email", "Approval", "Outreach", "Outcome", "Version", "Published"];
+        headers = ["Organisation", "Project", "Website", "Category", "City", "Country", "Priority", "Score", "Primary contact", "Contact title", "Contact email", "External verification", "Eligibility assessment", "Approval", "Outreach", "Outcome", "Version", "Published"];
         rows = data.map((d) => {
           const s = d.snapshot;
           const c = s.contacts.find((x) => x.is_primary) ?? s.contacts[0];
           return [s.organisation.name, s.organisation.project_name, s.organisation.website, s.organisation.category, s.organisation.city, s.organisation.country, s.priority,
             s.score?.total != null ? `${s.score.total}/${s.score.max ?? ""}` : "", c?.full_name, c?.job_title, c?.email,
+            c?.email ? (c.verification ? [c.verification.status, c.verification.provider, c.verification.verified_at?.slice(0, 10)].filter(Boolean).join(" · ") : "Not documented") : "",
+            c?.email ? (c.eligibility ? [c.eligibility.status, c.eligibility.framework, c.eligibility.assessed_on].filter(Boolean).join(" · ") : "Not recorded") : "",
             labelOf(APPROVAL_STATUS, d.approval_status), labelOf(OUTREACH_STATUS, d.outreach_status), labelOf(OUTCOME, d.outcome), d.current_version_number, d.first_published_at];
         });
       }

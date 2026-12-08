@@ -7,7 +7,25 @@
  * It cannot carry: findings with their basis, more than three contacts or sources, per-criterion
  * justifications, or source reliability notes. Use JSON for those.
  */
-import { emptyProspect, isoDate, num, str, type ResearchProspect } from "./format";
+import { CONTACT_V2_EMPTY, SOURCE_V2_DEFAULT, emptyProspect, isoDate, normaliseEligibility, normaliseVerification, num, str, type ResearchProspect } from "./format";
+
+/** First contact only: one verification record and one eligibility assessment per spreadsheet row. */
+const assuranceFields = (): FieldDef[] => [
+  F("contact_email_type", "Contact email type (named / role-based)", "Contacts", ["email type"]),
+  F("contact_email_publication", "Contact email published or inferred", "Contacts", ["email publication", "published or inferred", "email source type"]),
+  F("contact_email_source_url", "Where the contact email is published", "Contacts", ["email source", "email source url", "email found at"]),
+  F("verification_provider", "Verification provider", "Contacts", ["verification provider", "verifier", "provider"]),
+  F("verification_result", "Provider result (as reported)", "Contacts", ["provider result", "verification result"]),
+  F("verification_status", "Verification status (normalised)", "Contacts", ["normalised status", "normalized status", "verification status"]),
+  F("verified_at", "Verified at", "Contacts", ["verified at", "verification date", "checked at", "verified on"]),
+  F("eligibility_status", "Eligibility status", "Contacts", ["eligibility", "eligibility status", "outreach eligibility"]),
+  F("recipient_jurisdiction", "Recipient jurisdiction", "Contacts", ["jurisdiction", "recipient jurisdiction"]),
+  F("eligibility_framework", "Eligibility framework", "Contacts", ["framework", "regulatory framework"]),
+  F("eligibility_basis", "Eligibility basis", "Contacts", ["basis", "legal basis", "eligibility basis"]),
+  F("eligibility_explanation", "Eligibility explanation", "Contacts", ["eligibility explanation", "eligibility notes"]),
+  F("eligibility_source_url", "Eligibility source link", "Contacts", ["eligibility source", "eligibility evidence"]),
+  F("eligibility_assessed_on", "Eligibility assessed on", "Contacts", ["assessed on", "assessment date"]),
+];
 
 export interface FieldDef {
   key: string;
@@ -66,7 +84,7 @@ export const TABLE_FIELDS: FieldDef[] = [
   F("value_proposition", "Value proposition", "Outreach"),
   F("priority", "Priority (high / medium / low)", "Other"),
   F("confidence", "Research confidence (high / medium / low)", "Other", ["research confidence"]),
-  ...contactFields(""), ...contactFields("2"), ...contactFields("3"),
+  ...contactFields(""), ...assuranceFields(), ...contactFields("2"), ...contactFields("3"),
   ...sourceFields(""), ...sourceFields("2"), ...sourceFields("3"),
   F("score", "Score", "Score", ["score", "fit score", "overall score", "total score", "points"]),
   F("score_max", "Maximum score", "Score", ["max score", "out of", "score max", "maximum"]),
@@ -130,14 +148,32 @@ export function tableToResearch(rows: string[][], mapping: Record<number, string
       p.contacts.push({
         name, job_title: title ?? (name ? null : email ? "Business email" : null), department: null, email: email?.toLowerCase() ?? null,
         verification: (ver && (allowed.includes(ver) ? ver : syn[ver])) as never ?? null,
-        profile_url: v(`${pre}profile_url`), phone: v(`${pre}phone`), source: null, notes: null, primary: p.contacts.length === 0,
+        profile_url: v(`${pre}profile_url`), phone: v(`${pre}phone`), source: null, notes: null, primary: p.contacts.length === 0, ...CONTACT_V2_EMPTY,
       });
+    }
+    const first = p.contacts[0];
+    if (first?.email) {
+      const et = v("contact_email_type")?.toLowerCase().replace(/[\s-]+/g, "_") ?? null;
+      first.email_type = et === "named" || et === "role_based" ? et : et === "role" || et === "generic" ? "role_based" : null;
+      const pub = v("contact_email_publication")?.toLowerCase() ?? null;
+      const publication = pub ? (pub.startsWith("pub") ? "published" : pub.startsWith("inf") ? "inferred" : "other_approved") : null;
+      if (publication || v("contact_email_source_url")) {
+        first.email_discovery = { method: null, source_url: v("contact_email_source_url"), source_type: null, discovered_on: null, publication, excerpt: null, notes: null };
+      }
+      if (v("verification_provider") || v("verification_result") || v("verification_status")) {
+        first.verifications = [normaliseVerification({ provider: v("verification_provider"), provider_result: v("verification_result"), status: v("verification_status"), verified_at: v("verified_at") })];
+      }
+      if (v("eligibility_status")) {
+        const src = v("eligibility_source_url");
+        first.eligibility = normaliseEligibility({ status: v("eligibility_status"), recipient_jurisdiction: v("recipient_jurisdiction"), framework: v("eligibility_framework"),
+          basis: v("eligibility_basis"), explanation: v("eligibility_explanation"), source_urls: src ? [src] : [], assessed_on: v("eligibility_assessed_on") });
+      }
     }
     for (const n of ["", "2", "3"]) {
       const pre = n ? `source${n}_` : "source_";
       const title = v(`${pre}title`), url = v(`${pre}url`);
       if (!title && !url) continue;
-      p.sources.push({ title: title ?? url, publication: v(`${pre}publication`), url, published_on: isoDate(v(`${pre}date`)), accessed_on: null, finding: null, reliability: null });
+      p.sources.push({ title: title ?? url, publication: v(`${pre}publication`), url, published_on: isoDate(v(`${pre}date`)), accessed_on: null, finding: null, reliability: null, ...SOURCE_V2_DEFAULT });
     }
     const total = v("score"), max = v("score_max"), breakdown = v("score_breakdown");
     if (total || breakdown) {
