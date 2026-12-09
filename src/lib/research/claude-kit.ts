@@ -213,7 +213,7 @@ const verificationSchema = {
     provider_result: text("The provider's result exactly as it reported it, e.g. \"valid\", \"deliverable\", \"catch-all\". Required.", 200),
     status: { type: "string", enum: [...VERIFICATION_STATUSES], description: "Normalised status. Only \"valid\" counts as a successful verification, and only when provider_result is a recognised deliverable result." },
     verified_at: { type: ["string", "null"], description: "When the provider performed the check: ISO 8601 date-time (preferred) or YYYY-MM-DD. Never the import date." },
-    provider_reference: text("Provider request or evidence identifier, if available.", 200),
+    provider_reference: text("Provider request or evidence identifier. At least one of provider_reference, evidence or evidence_url is required for the record to count.", 200),
     domain_status: text("Domain status reported by the provider, if any.", 120),
     mailbox_status: text("Mailbox status reported by the provider, if any.", 120),
     catch_all: bool("True if the provider reported the domain as catch-all / accept-all."),
@@ -237,7 +237,7 @@ const eligibilitySchema = {
     explanation: text("Why the outreach was assessed as eligible or ineligible."),
     source_urls: { type: "array", maxItems: 10, items: { type: "string", maxLength: 1000 }, description: "Supporting sources, e.g. the page where the business email is published." },
     evidence: text("Relevant excerpts or references."),
-    assessed_on: date("YYYY-MM-DD the assessment was made."),
+    assessed_on: date("YYYY-MM-DD the assessment was made. Never a future date."),
     assessed_by: text("Who or what made the assessment, e.g. \"External research run\".", 200),
     conditions: text("Conditions or restrictions that apply.", 2000),
     review_by: date("Review or expiry date, if any."),
@@ -259,15 +259,15 @@ const contactV2 = {
       type: ["object", "null"], additionalProperties: false,
       properties: {
         status: { type: ["string", "null"], enum: ["confirmed", "probable", "unconfirmed", "outdated", null] },
-        source: text("Where the current role was checked.", 500),
-        checked_on: date("YYYY-MM-DD the role was checked."),
+        source: text("Where the current role was checked. Required with status \"confirmed\".", 500),
+        checked_on: date("YYYY-MM-DD the role was checked. Required with status \"confirmed\"."),
       },
     },
     email_type: { type: ["string", "null"], enum: ["named", "role_based", null], description: "named = an individual's business address; role_based = e.g. projects@." },
     email_discovery: {
       type: ["object", "null"], additionalProperties: false,
       properties: {
-        method: { type: ["string", "null"], enum: ["published_source", "provider_lookup", "provider_pattern", "client_supplied", "direct_correspondence", "other", null] },
+        method: { type: ["string", "null"], enum: ["published_source", "provider_lookup", "provider_pattern", "client_supplied", "direct_correspondence", "other", null], description: "Required for the contact to qualify, together with at least one of source_url, source_type or excerpt." },
         source_url: text("Where the address was found.", 1000),
         source_type: text("e.g. company website, press release, provider database.", 120),
         discovered_on: date("YYYY-MM-DD."),
@@ -450,7 +450,11 @@ export interface InstructionContext {
 
 /** The reusable output instructions for the external research environment, for this campaign. */
 export function claudeInstructions(ctx: InstructionContext = {}): string {
-  const criteria = ctx.scorecard?.length
+  // Generic instructions (no campaign given): the campaign's research context is the authority.
+  const generic = ctx.policy === undefined && !ctx.campaign;
+  const criteria = generic
+    ? "   Use the scorecard in the campaign's research context (\"scoring.criteria\", \"scoring.threshold\", \"scoring.max_score\"). If the context has no scorecard, give an overall score with its maximum only if one was requested."
+    : ctx.scorecard?.length
     ? ctx.scorecard.map((c) => `   - "${c.label}" (${c.points > 0 ? "+" : ""}${c.points})`).join("\n")
     : "   (No scorecard is set for this campaign. Give an overall score with its maximum only if one was requested.)";
   const p = ctx.policy;
@@ -466,17 +470,19 @@ export function claudeInstructions(ctx: InstructionContext = {}): string {
     p.permitted_countries?.length ? `   - Research geography: new prospects only from ${p.permitted_countries.join(", ")}. Organisations elsewhere go to excluded_candidates (category "other", explanation "outside campaign geography").` : null,
     p.paused_countries?.length ? `   - Paused for new research: ${p.paused_countries.join(", ")}. Do not research new prospects there.` : null,
     p.campaign_restrictions ? `   - Campaign restrictions: ${p.campaign_restrictions}` : null,
-  ].filter(Boolean).join("\n") : "   - This campaign has not adopted the qualification policy; still record verification and eligibility where you have them.";
+  ].filter(Boolean).join("\n") : generic
+    ? "   - Apply the \"qualification_policy\" in the campaign's research context exactly as given (verification freshness, approved providers, jurisdictions, research geography and paused countries, restrictions). If it is not adopted, still record verification and eligibility where you have them."
+    : "   - This campaign has not adopted the qualification policy; still record verification and eligibility where you have them.";
   return `You are preparing researched B2B prospects for import into ProdDock Workspace${ctx.client ? ` for ${ctx.client}` : ""}${ctx.campaign ? ` (campaign: ${ctx.campaign})` : ""}.
 
-Return ONLY one JSON object (no commentary, no Markdown fences) with "schema_version": "${RESEARCH_SCHEMA_VERSION}", following the schema below.
+${generic ? `These are ProdDock's generic instructions. The campaign's research context JSON supplied with them is authoritative for targeting, scoring, policy, geography, exclusions and history: where it differs from anything here, follow the context.\n\n` : ""}Return ONLY one JSON object (no commentary, no Markdown fences) with "schema_version": "${RESEARCH_SCHEMA_VERSION}", following the schema below.
 
 Rules:
 1. "accepted_prospects" holds only organisations that pass every acceptance condition below. Put every other organisation you evaluated in "internal_quality_control.excluded_candidates" with a category and a short explanation.
 2. Only include facts found in your sources. Never invent, guess or construct names, email addresses, phone numbers, dates, figures, URLs, provider results or eligibility conclusions. Unknown means null.
 3. Use only business contact details. Never collect personal email addresses or private contact information.
-4. Contacts: name a person only if a source names them; otherwise set "name" to null and give "job_title" or the department. Record how each email was obtained in "email_discovery" and whether it is publicly published or provider-inferred. These are different things: do not call an inferred address published.
-5. Verification: record each external verification you actually performed in "verifications" for that exact address, with the provider, the provider's own result word for word, the normalised status and the time the provider checked it. Catch-all, unknown, risky and unavailable are NOT successful. A "valid" status is refused when anything else the provider reported contradicts it (catch-all domain, a mailbox or domain status that is not deliverable, or a risk indicator such as disposable or spam trap): record those fields exactly as reported. Never copy a verification from one address to another.
+4. Contacts: name a person only if a source names them; otherwise set "name" to null and give "job_title" or the department. Record how each email was obtained in "email_discovery" (a method and where it came from: a source link, source type or excerpt) and whether it is publicly published or provider-inferred. A contact without this record does not qualify. For "role_verification" "confirmed", give the source and the date checked. These are different things: do not call an inferred address published.
+5. Verification: record each external verification you actually performed in "verifications" for that exact address, with the provider, the provider's own result word for word, the normalised status, the time the provider checked it, and its evidence (a provider reference, an evidence note or a link; a record without any of these does not count). Catch-all, unknown, risky and unavailable are NOT successful. A "valid" status is refused when anything else the provider reported contradicts it (catch-all domain, a mailbox or domain status that is not deliverable, or a risk indicator such as disposable or spam trap): record those fields exactly as reported. Never copy a verification from one address to another.
 6. Eligibility: record a documented outreach eligibility assessment for the same address: recipient and sender jurisdiction, framework, basis, explanation, sources and date. Use "conditional" or "requires_review" whenever anything is outstanding, and say what in "unresolved_concerns". Use "conditions" only for conditions that apply when sending (e.g. include an opt-out). A published business email or a valid verification does not by itself make outreach eligible.
 7. Acceptance conditions for this campaign. A prospect is accepted only when: it matches the target profile ("qualification.matches_target_profile": true); its score meets the threshold${ctx.threshold != null ? ` (${ctx.threshold})` : ""}; it has a specific, evidence-backed reason for selection; and at least one relevant contact's address has both a successful verification and an eligible assessment. Policy:
 ${policyLines}

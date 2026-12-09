@@ -73,7 +73,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
         client="The client makes these decisions in their portal. Your replies to comments are visible to them."
         visibility="published"
       />
-      <form method="get" className="mb-3 flex gap-2">
+      <form method="get" className="mb-3 flex flex-wrap gap-2">
         <input type="hidden" name="view" value={view} />
         <select name="campaign" defaultValue={camp ?? ""} className="field w-auto">
           <option value="">All campaigns</option>

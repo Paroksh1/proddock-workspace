@@ -263,8 +263,8 @@ describe("1. Qualification enforcement", () => {
     }
     // A 'valid' status stored with a provider result that means catch-all (bypassing the importer).
     const pid = ids.CTROK!;
-    await sql`insert into email_verifications (workspace_id, prospect_id, email, provider, provider_result, status, verified_at, origin, is_illustrative, dedupe_key)
-      select workspace_id, id, ${mail("CTROK")}, ${ILLUSTRATIVE}, 'accept_all', 'valid', now(), 'manual', true, ${'test:' + uuid()} from prospects where id = ${pid}`;
+    await sql`insert into email_verifications (workspace_id, prospect_id, email, provider, provider_result, status, verified_at, evidence, origin, is_illustrative, dedupe_key)
+      select workspace_id, id, ${mail("CTROK")}, ${ILLUSTRATIVE}, 'accept_all', 'valid', now(), 'Illustrative.', 'manual', true, ${'test:' + uuid()} from prospects where id = ${pid}`;
     const r = await readiness(pid);
     expect(r.publish_ok).toBe(false);
     expect(r.state).toBe("verification_failed");

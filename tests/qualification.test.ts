@@ -80,7 +80,7 @@ function contact(c: ContactSpec, primary = true) {
     name: c.name ?? null, job_title: "Head of Projects", department: "Projects", email: c.email, primary,
     email_type: c.type ?? "role_based",
     role_verification: { status: "confirmed", source: `https://${domain}/team`, checked_on: today() },
-    email_discovery: { method: c.publication === "inferred" ? "provider_inference" : "published_source", source_url: c.publication === "inferred" ? null : `https://${domain}/contact`,
+    email_discovery: { method: c.publication === "inferred" ? "provider_pattern" : "published_source", source_url: c.publication === "inferred" ? null : `https://${domain}/contact`,
       source_type: "company website", discovered_on: today(), publication: c.publication ?? "published", excerpt: null, notes: null },
     verifications: c.v === null ? [] : [{
       provider: c.v?.provider === undefined ? ILLUSTRATIVE : c.v.provider,

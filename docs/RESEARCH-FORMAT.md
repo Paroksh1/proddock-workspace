@@ -130,15 +130,20 @@ In detail, for that address:
 
 - **Contact.** The contact's current role is confirmed (`role_verification.status: "confirmed"`).
   Probable, unconfirmed, outdated or unrecorded roles do not qualify when the campaign requires a
-  relevant contact (the standard policy does).
+  relevant contact (the standard policy does). A confirmed role also needs its source
+  (`role_verification.source`) and the date it was checked (`checked_on`).
+- **Discovery.** How the address was found is recorded (`email_discovery.method`) together with at
+  least one of `source_url`, `source_type` or `excerpt`.
 - **Verification.** The latest record (by the provider's check time) is complete and `valid`, its
   `provider_result` is a recognised deliverable result, and nothing else the provider reported
   contradicts it: `catch_all: true`, a `mailbox_status` or `domain_status` that means undeliverable,
   catch-all, unknown or risky, or a risk indicator such as `disposable` or `spam_trap` (role-account
-  flags are allowed where role-based addresses are). It is no older than the campaign's freshness
+  flags are allowed where role-based addresses are). It carries supporting evidence: a
+  `provider_reference`, `evidence` or `evidence_url`. It is no older than the campaign's freshness
   period: **30 days** in the standard policy.
 - **Eligibility.** The newest assessment **by assessment date** decides (an older assessment imported
-  later never overrides a newer one). It is `eligible`, complete, has evidence, has no unresolved
+  later never overrides a newer one). An assessment dated in the future is refused at import and, if
+  present, blocks readiness; it never overrides the current one. It is `eligible`, complete, has evidence, has no unresolved
   concerns, is for a recipient jurisdiction the campaign lists (when it lists any) and records the
   campaign's sender jurisdiction (when one is set). `conditional` and `requires_review` block;
   `conditions` on an eligible assessment are sending conditions and are shown with readiness and on

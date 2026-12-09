@@ -43,6 +43,11 @@ export function checkContact(c: ResearchContact, pol: QualificationPolicy, now =
   if (c.role_status === "outdated") return fail("contact_unavailable", "The contact's role is no longer current.");
   if (pol.require_relevant_contact && c.role_status !== "confirmed")
     return fail("contact_unavailable", `The contact's current role is not confirmed (recorded as ${c.role_status ?? "not checked"}).`);
+  if (pol.require_relevant_contact && (!c.role_source || !c.role_checked_on))
+    return fail("contact_unavailable", "The contact's role confirmation has no source and date recorded.");
+  const d = c.email_discovery;
+  if (!d?.method || !(d.source_url || d.source_type || d.excerpt))
+    return fail("contact_unavailable", "How this email address was obtained is not recorded (discovery method and source).");
   if (c.email_type === "role_based" && !pol.allow_role_based) return fail("contact_unavailable", "Role-based addresses are not permitted.");
   const pub = c.email_discovery?.publication ?? null;
   if (pol.require_published_email && pub !== "published")
@@ -59,6 +64,8 @@ export function checkContact(c: ResearchContact, pol: QualificationPolicy, now =
   if (pol.require_verification) {
     if (!v || (!v.status && !v.provider_result)) return fail("verification_incomplete", "External verification not documented.");
     if (!complete) return fail("verification_incomplete", "Verification record is incomplete.", status, false);
+    if (!v!.provider_reference && !v!.evidence && !v!.evidence_url)
+      return fail("verification_incomplete", "The verification record has no supporting evidence (provider reference, evidence note or link).", status, false);
     if (status === "requires_reverification") return fail("reverification_required", "Reverification requested.", status, true);
     if (status === "unverified") return fail("verification_incomplete", "Recorded as unverified.", status, true);
     if (status !== "valid") return fail("verification_failed", `Verification result: ${String(status).replace(/_/g, " ")}.`, status, true);
@@ -79,6 +86,8 @@ export function checkContact(c: ResearchContact, pol: QualificationPolicy, now =
   if (pol.require_eligibility) {
     const e = c.eligibility;
     if (!e || !e.status || e.status === "not_assessed") return fail("eligibility_review_required", "Eligibility assessment not recorded.", status, complete);
+    if (e.assessed_on && Date.parse(e.assessed_on) > now + 86_400_000)
+      return fail("eligibility_review_required", "The eligibility assessment is dated in the future.", status, complete);
     if (e.status === "ineligible" || e.status === "suppressed") return fail("outreach_blocked", e.status === "ineligible" ? "Assessed as ineligible." : "Assessed as suppressed / do not contact.", status, complete);
     if (e.status !== "eligible") return fail("eligibility_review_required", `Eligibility is ${e.status.replace(/_/g, " ")}.`, status, complete);
     if (e.human_review_required || e.unresolved_concerns) return fail("eligibility_review_required", "Eligibility has unresolved concerns.", status, complete);

@@ -184,14 +184,14 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
 
       <form method="get" className="mb-4 flex flex-wrap items-end gap-2">
         {scope.workspaces.length > 1 && (
-          <label className="text-[12.5px]"><span className="label">Workspace</span>
+          <label className="max-w-full text-[12.5px]"><span className="label">Workspace</span>
             <select name="workspace" defaultValue={ws ?? "all"} className="field !w-auto">
               <option value="all">All workspaces</option>
               {scope.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
             </select>
           </label>
         )}
-        <label className="text-[12.5px]"><span className="label">Campaign</span>
+        <label className="max-w-full text-[12.5px]"><span className="label">Campaign</span>
           <select name="campaign" defaultValue={camp ?? ""} className="field !w-auto">
             <option value="">All active campaigns</option>
             {data.campaigns.map((c) => <option key={c.id} value={c.id}>{ws ? c.name : `${c.workspace_name} · ${c.name}`}</option>)}

@@ -79,7 +79,7 @@ export default async function OutreachDesk({ searchParams }: { searchParams: Pro
         Prospects that are not approved, are excluded, suppressed or marked do not contact are skipped. Where the campaign has adopted the qualification policy, the primary
         address also needs a current valid external verification and a documented eligibility assessment; the &quot;Approved but blocked&quot; view lists what is missing. To send messages written elsewhere, use Import messages: JSON or CSV with prospect_id (or email / organisation), subject and body.
       </PageHelp>
-      <form method="get" className="mb-3 flex gap-2">
+      <form method="get" className="mb-3 flex flex-wrap gap-2">
         <input type="hidden" name="view" value={view} />
         <select name="campaign" defaultValue={camp ?? ""} className="field w-auto">
           <option value="">All campaigns</option>

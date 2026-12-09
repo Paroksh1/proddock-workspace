@@ -146,8 +146,12 @@ never changes published versions or approvals.
 
 **Email approval** (Advanced settings → email-draft approval): each draft the client approves covers
 one message to the recipient named in it, with that exact subject and body. Record the send against
-that draft; a follow-up needs its own approved draft. Submitted and approved drafts cannot be edited:
-save a new version and submit it again. If something different was actually sent, record what was
+that draft, once: recording the send marks the draft used, and two simultaneous recordings cannot
+both use it. A follow-up needs its own approved draft. The approval is tied to the address in the
+draft; changing the contact's email later does not carry the approval to the new address. Subject and
+body must match as approved (spaces within a line may differ; line breaks may not). Submitted and
+approved drafts cannot be edited, and only the client can approve them: save a new version and
+submit it again. If something different was actually sent, record what was
 sent as an **exception** with the reason.
 
 **Starting from a previous campaign:** on *New campaign*, choose it under **Start from a previous
@@ -336,7 +340,11 @@ The platform **never sends email**. Send from ProdDock's mailbox, then record it
 4. Check the **message for each prospect**: subject and body are pre-filled from that prospect's
    saved draft and can be edited per row. To record messages written elsewhere, use **Import
    messages (JSON/CSV)**. They are matched by prospect ID, then contact email, then organisation name;
-   anything ambiguous waits for you to pick the prospect. **Same text for all…** applies one message
+   anything ambiguous waits for you to pick the prospect. Where the campaign requires email approval,
+   **Submit matched as drafts for client approval** sends every matched message to the client as a
+   draft in one step, addressed to the prospect's qualifying contact (or the email in the file, if it
+   is one of that prospect's contacts); any that cannot be submitted are listed with the reason.
+   **Same text for all…** applies one message
    to every selected row only after you tick that the exact same text was sent to all of them.
    A row left without a body is recorded without one; nothing is made up.
 5. **Record for N.** Prospects that are not approved, excluded, suppressed or *do not contact* are
@@ -374,8 +382,9 @@ outcome). Nothing is synced with a calendar; confirming a meeting notifies the c
 
 - The draft is written for you **from today's records only**: *What we worked on* (prospects
   researched, batches published), *Outreach activity* (who was emailed or followed up), *Responses
-  and opportunities* (replies by category, meetings confirmed) and *Decisions needed* (today's client
-  decisions, prospects still waiting). Nothing is invented; a section with nothing recorded stays
+  and opportunities* (replies by category, meetings confirmed) and *Decisions needed* (prospects
+  still waiting for the client, or being revised). The client's decisions made today are listed under
+  *What we worked on*, so a report only shows decisions as requested when something is waiting. Nothing is invented; a section with nothing recorded stays
   empty.
 - Three optional fields are for you: **Observations · Blockers or decisions needed · Plan for the
   next working day.**

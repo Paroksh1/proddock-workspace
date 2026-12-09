@@ -9,7 +9,7 @@ import { QuickResponseForm } from "@/components/admin/quick-response-form";
 import { OUTREACH_STATUS, OUTCOME, APPROVAL_STATUS } from "@/lib/labels";
 import { formatDate, formatDateTime, toLocalInput, timeAgo } from "@/lib/format";
 import { matchMessages, parseMessages, type MatchResult } from "@/lib/outreach-import";
-import { bulkRecordOutreach } from "@/server/actions/outreach";
+import { bulkRecordOutreach, submitEmailDrafts } from "@/server/actions/outreach";
 
 export interface OutreachRow {
   id: string; organisation_name: string; project_name: string | null; outreach_status: string; approval_status: string; outcome: string;
@@ -79,6 +79,16 @@ export function OutreachTable({ rows, view }: { rows: OutreachRow[]; view: strin
     setMsg(prospectId, { subject: m.subject ?? "", body: m.body ?? "" }, "imported");
     setSel((s) => new Set(s).add(prospectId));
   };
+  // Campaigns with email approval: send the matched messages to the client as drafts, without opening each prospect.
+  const submitMatched = () =>
+    start(async () => {
+      const items = (matches ?? []).flatMap((m) => m.status === "matched" && m.message.body
+        ? [{ prospectId: m.prospectId, recipientEmail: m.message.email ?? "", subject: m.message.subject ?? "", body: m.message.body }] : []);
+      const r = await submitEmailDrafts({ items });
+      const failed = r.data?.failed.map((f) => ({ name: byId.get(f.prospectId)?.organisation_name ?? f.prospectId, reason: f.reason }));
+      setResult({ ok: r.ok, text: (r.ok ? r.message : r.error) ?? "", blocked: failed });
+      if (r.ok) { setImportOpen(false); router.refresh(); }
+    });
   const applyAllMatched = () => {
     for (const r of matches ?? []) if (r.status === "matched") applyMatch(r.prospectId, r.message);
     setImportOpen(false);
@@ -270,6 +280,9 @@ export function OutreachTable({ rows, view }: { rows: OutreachRow[]; view: strin
               </div>
               <div className="flex justify-end gap-2">
                 <Button variant="ghost" onClick={() => setImportOpen(false)}>Close</Button>
+                {rows.some((r) => r.message_approval_required) && (
+                  <Button disabled={pending || !matches.some((m) => m.status === "matched")} onClick={submitMatched}>{pending ? "Submitting…" : "Submit matched as drafts for client approval"}</Button>
+                )}
                 <Button variant="primary" disabled={!matches.some((m) => m.status === "matched")} onClick={applyAllMatched}>Use matched messages and select them</Button>
               </div>
             </div>

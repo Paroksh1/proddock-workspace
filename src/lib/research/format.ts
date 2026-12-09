@@ -662,7 +662,8 @@ export function checkProspect(p: ResearchProspect, template: TemplateInfo | null
     if (!c.name && !c.job_title) err(`contacts.${i}`, `Contact ${i + 1} has neither a name nor a job title.`);
     if (c.email && !isEmail(c.email)) err(`contacts.${i}.email`, `Contact ${i + 1}: "${c.email.slice(0, 60)}" is not a valid email address.`);
     if (webUrl(c.profile_url).bad) err(`contacts.${i}.profile_url`, `Contact ${i + 1}: profile link is not a valid web address.`);
-    if (c.email && (c.verification === null || c.verification === "unverified" || c.verification === "requires_verification"))
+    // Version 1 files only: in 2.0 the verification records themselves are checked below.
+    if (c.email && !c.verifications.length && (c.verification === null || c.verification === "unverified" || c.verification === "requires_verification"))
       warn(`contacts.${i}.email`, `Email for ${c.name ?? c.job_title} is not verified.`);
   }
   if (p.contacts.filter((c) => c.primary).length > 1) err("contacts", "More than one contact is marked primary.");
@@ -689,6 +690,7 @@ export function checkProspect(p: ResearchProspect, template: TemplateInfo | null
       if (e.status_raw && !e.status) err(f, `${who}: eligibility status "${e.status_raw.slice(0, 40)}" is not a supported value.`);
       if (!e.status_raw) err(f, `${who}: the eligibility assessment has no status.`);
       for (const u of e.source_urls) if (webUrl(u).bad) err(f, `${who}: eligibility source "${u.slice(0, 60)}" is not a valid web address.`);
+      if (e.assessed_on && Date.parse(e.assessed_on) > now + 86_400_000) err(f, `${who}: the eligibility assessment date is in the future.`);
       if (e.status === "eligible" && (!e.basis || !e.explanation || !e.assessed_on || !e.recipient_jurisdiction))
         warn(f, `${who}: the eligibility assessment is incomplete (jurisdiction, basis, explanation and date are required), so it will need review.`);
     }

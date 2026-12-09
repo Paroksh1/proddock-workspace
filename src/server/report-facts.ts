@@ -64,7 +64,8 @@ export async function buildReportFacts(tx: Tx, campaignId: string, from: Date, t
   const dec: string[] = [];
   const got = Object.fromEntries(decisions.map((d) => [d.decision, d.n]));
   const parts = [got.approved && `${got.approved} approved`, got.rejected && `${got.rejected} rejected`, got.changes_requested && `${got.changes_requested} sent back with changes`, got.on_hold && `${got.on_hold} on hold`].filter(Boolean);
-  if (parts.length) dec.push(`Your decisions today: ${parts.join(", ")}.`);
+  // A record of what the client already decided, not a request: it belongs with the day's work.
+  if (parts.length) worked.push(`Your decisions today: ${parts.join(", ")}.`);
   if (pending?.pending) dec.push(`${plural(pending.pending, "prospect is", "prospects are")} waiting for your approval.`);
   if (pending?.changes) dec.push(`${plural(pending.changes, "prospect")} with requested changes ${pending.changes === 1 ? "is" : "are"} being revised by ProdDock.`);
 

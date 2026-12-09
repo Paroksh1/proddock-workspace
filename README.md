@@ -204,7 +204,7 @@ Results from the latest run, against the production build (`npm run build`, serv
 | `npm run typecheck` | Passes, no errors |
 | `npm run lint` | Passes, no errors or warnings |
 | `npm run build` | Succeeds |
-| `npm test` | **84 of 84 passed**: scenario tests (Scenarios A–L), import and admin-workflow tests, unit tests, 20 qualification tests covering the 24 required acceptance scenarios, and 21 review regression tests (`tests/review.test.ts`, see `docs/REVIEW-FINDINGS.md`) |
+| `npm test` | **99 of 99 passed, none skipped**: scenario tests (Scenarios A–L), import and admin-workflow tests, unit tests, 20 qualification tests covering the 24 required acceptance scenarios, 21 review regression tests (`tests/review.test.ts`) and 15 final-review regression tests (`tests/final.test.ts`); see `docs/REVIEW-FINDINGS.md` |
 
 The scenario tests run the app's real server actions against the local database with row-level
 security on, as generated test users, and delete everything they create. They cover:

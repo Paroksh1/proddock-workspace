@@ -397,7 +397,8 @@ describe("Review, publish, approve, outreach, report", () => {
     expect(rep!.sections.worked_on).toMatch(/Published Research/);
     expect(rep!.sections.outreach).toMatch(/Initial emails sent to 10 prospects/);
     expect(rep!.sections.responses).toMatch(/Positive interest/);
-    expect(rep!.sections.decisions_needed).toMatch(/10 approved/);
+    expect(rep!.sections.worked_on).toMatch(/10 approved/);
+    expect(rep!.sections.decisions_needed).not.toMatch(/approved/);
     expect(rep!.sections.decisions_needed).toMatch(/21 prospects are waiting/);
     expect(rep!.sections.observations ?? null).toBeNull(); // narrative is left to the team
     expect((await refreshReportFacts({ ok: false }, form({ reportId }))).ok).toBe(true);

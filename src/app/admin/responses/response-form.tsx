@@ -15,7 +15,7 @@ export function ResponseForm({ prospects, staff, defaultProspect, now, tz }: { p
           <select id="r-p" name="prospectId" value={pid} onChange={(e) => setPid(e.target.value)} required className="field"><option value="">Choose…</option>{prospects.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div><label className="label" htmlFor="r-c">From</label>
-            <select id="r-c" name="contactId" className="field"><option value="">Someone else</option>{p?.contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+            <select id="r-c" key={pid} name="contactId" defaultValue={p?.contacts.length === 1 ? p.contacts[0]!.id : ""} className="field"><option value="">Someone else</option>{p?.contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
           <div><label className="label" htmlFor="r-cn">Name (if someone else)</label><input id="r-cn" name="contactName" className="field" /></div>
         </div>
         <div><label className="label" htmlFor="r-at">Received ({p?.timezone ?? tz})</label><input id="r-at" name="receivedAt" type="datetime-local" defaultValue={now} required className="field" /></div>

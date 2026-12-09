@@ -39,7 +39,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
             (select v.provider || ' ' || to_char(v.verified_at at time zone 'UTC', 'YYYY-MM-DD') from prospect_contacts pc join email_verifications v on v.prospect_id = p.id and v.email_normalized = pc.email_normalized
                where pc.prospect_id = p.id order by pc.is_primary desc, pc.sort, v.verified_at desc nulls last limit 1) as verified_by_on,
             (select a.status from prospect_contacts pc join eligibility_assessments a on a.prospect_id = p.id and a.email_normalized = pc.email_normalized
-               where pc.prospect_id = p.id order by pc.is_primary desc, pc.sort, a.recorded_at desc limit 1) as eligibility_assessment,
+               where pc.prospect_id = p.id order by pc.is_primary desc, pc.sort, a.assessed_on desc nulls last, a.recorded_at desc limit 1) as eligibility_assessment,
             app.prospect_readiness(p.id)->>'state' as readiness,
             p.research_model,
             p.next_follow_up_on, p.first_published_at, p.updated_at

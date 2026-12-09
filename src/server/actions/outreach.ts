@@ -45,9 +45,17 @@ export async function saveEmailDraft(_prev: ActionResult, fd: FormData): Promise
   const user = await requireStaff();
   const p = draftSchema.safeParse(Object.fromEntries(fd));
   if (!p.success) return { ok: false, error: firstZodError(p.error) };
-  const d = p.data;
   try {
-    const res = await asUser(user.id, async (tx) => {
+    return await asUser(user.id, (tx) => saveDraftTx(tx, user.id, p.data));
+  } catch (e) {
+    return { ok: false, error: dbErrorMessage(e) };
+  } finally {
+    refresh();
+  }
+}
+
+/** Save (and optionally submit) one email draft inside the caller's transaction. */
+async function saveDraftTx(tx: Tx, userId: string, d: z.output<typeof draftSchema>): Promise<ActionResult> {
       const pr = await prospectCtx(tx, d.prospectId);
       if (!pr) return { ok: false, error: "Prospect not found." } as ActionResult;
       const reason = await blockReason(tx, d.prospectId, "prepare");
@@ -75,7 +83,7 @@ export async function saveEmailDraft(_prev: ActionResult, fd: FormData): Promise
         // Any reviewed or submitted version is kept; edits create a new version.
         const [{ v }] = await tx<{ v: number }[]>`select coalesce(max(version), 0) + 1 as v from outreach_drafts where prospect_id = ${d.prospectId}`;
         await tx`update outreach_drafts set status = 'superseded' where prospect_id = ${d.prospectId} and status in ('draft', 'submitted', 'changes_requested')`;
-        const [row] = await tx<{ id: string }[]>`insert into outreach_drafts ${tx({ ...fields, prospect_id: d.prospectId, workspace_id: pr.workspace_id, version: v, created_by: user.id } as Record<string, string | number | null>)} returning id`;
+        const [row] = await tx<{ id: string }[]>`insert into outreach_drafts ${tx({ ...fields, prospect_id: d.prospectId, workspace_id: pr.workspace_id, version: v, created_by: userId } as Record<string, string | number | null>)} returning id`;
         draftId = row!.id;
       }
       if (pr.outreach_status === "not_contacted") {
@@ -93,8 +101,46 @@ export async function saveEmailDraft(_prev: ActionResult, fd: FormData): Promise
       await tx`select app.log_event(${pr.workspace_id}::uuid, 'message.draft_saved', 'prospect', ${d.prospectId}::uuid,
         ${`Email draft saved for ${pr.organisation_name}.`}, null, null, false)`;
       return { ok: true, message: "Email draft saved. Nothing has been sent." } as ActionResult;
+}
+
+const submitSchema = z.object({
+  items: z.array(z.object({ prospectId: z.string().uuid(), recipientEmail: optEmail, subject: optText(300), body: z.string().trim().min(1, "The email body is empty.").max(20000) })).min(1).max(200),
+});
+
+/**
+ * Submit several prepared messages for client approval at once (the Outreach Desk's message import).
+ * Each message goes through the same checks as a single draft; one that fails does not stop the others.
+ * Without an address in the file, the draft goes to the prospect's qualifying contact.
+ */
+export async function submitEmailDrafts(input: z.input<typeof submitSchema>): Promise<ActionResult<{ submitted: number; failed: { prospectId: string; reason: string }[] }>> {
+  const user = await requireStaff();
+  const p = submitSchema.safeParse(input);
+  if (!p.success) return { ok: false, error: firstZodError(p.error) };
+  try {
+    return await asUser(user.id, async (tx) => {
+      let submitted = 0;
+      const failed: { prospectId: string; reason: string }[] = [];
+      for (const it of p.data.items) {
+        try {
+          const r = await tx.savepoint(async (sp) => {
+            const [c] = await sp<{ id: string; email: string }[]>`
+              select pc.id, pc.email from prospect_contacts pc
+               where pc.prospect_id = ${it.prospectId} and pc.email is not null
+                 and (${it.recipientEmail ?? null}::text is null and pc.id = (app.prospect_readiness(${it.prospectId}::uuid)->>'contact_id')::uuid
+                      or pc.email_normalized = lower(trim(${it.recipientEmail ?? ""})))
+               limit 1`;
+            if (!c) throw Object.assign(new Error(it.recipientEmail ? "That address is not a contact of this prospect." : "No qualifying contact to address the email to."), { soft: true });
+            const res = await saveDraftTx(sp as unknown as Tx, user.id, { prospectId: it.prospectId, contactId: c.id, recipientEmail: c.email, recipientName: null, senderEmail: null, draftId: undefined, subject: it.subject, body: it.body, intent: "submit" });
+            if (!res.ok) throw Object.assign(new Error(res.error ?? "Not submitted."), { soft: true });
+            return res;
+          });
+          if (r.ok) submitted++;
+        } catch (e) {
+          failed.push({ prospectId: it.prospectId, reason: (e as { soft?: boolean }).soft ? (e as Error).message : dbErrorMessage(e) });
+        }
+      }
+      return { ok: true, message: `${submitted} email draft${submitted === 1 ? "" : "s"} submitted to the client for approval.${failed.length ? ` ${failed.length} not submitted.` : ""}`, data: { submitted, failed } };
     });
-    return res;
   } catch (e) {
     return { ok: false, error: dbErrorMessage(e) };
   } finally {

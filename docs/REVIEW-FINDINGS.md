@@ -71,3 +71,56 @@ unless `--apply` is given (test 3a).
   spellings must be entered consistently.
 - The research example uses fixed dates. Under the 30-day default its verification is stale after
   7 January 2027, and it then imports as held back for reverification. That is correct behaviour.
+
+---
+
+# Final production-readiness review
+
+Reviewed revision: `170fdcd` (production at the time). Fix migration:
+`supabase/migrations/20261211000100_final_review.sql` (functions and one trigger replaced; one
+backfill of `recipient_email` on submitted or approved drafts that had none; no table altered).
+Reproduction and regression tests: `tests/final.test.ts`. Same method as above: each test failed on
+`170fdcd` unless marked *not a defect*.
+
+## Confirmed defects and fixes
+
+| Test | Defect on 170fdcd | Fix |
+|---|---|---|
+| A1 | Two simultaneous recordings could both use one approved draft. | The outreach trigger locks the draft (`for update`) and marks it `used` in the same transaction. |
+| A2 | A draft with no recipient took the contact's *current* email, so changing the email after approval moved the approval to the new address. | The recipient is fixed when the draft is submitted; the mismatch check uses only the draft's own recipient. Existing submitted/approved drafts backfilled. |
+| A3 | Whitespace normalisation collapsed line breaks, so an approved body could be re-laid out. | Body compared with `app.norm_message` (line structure kept, runs of spaces and trailing spaces ignored). |
+| A4 | Staff could insert a draft as approved, approve a submitted draft, or re-arm a used draft directly in the database. | Draft trigger: a direct caller may create only `draft`/`submitted`, cannot set `approved`/`changes_requested`, may move `approved` only to `used`/`superseded`; `used` is final. Approval stays in `app.decide_message_draft`. |
+| B1 | A confirmed role without source/date, an address with no discovery record, or a `valid` result with no evidence qualified. | `app.contact_readiness` requires role source and date, a discovery method plus a source, and verification evidence (reference, evidence or URL). Preview mirrors it. |
+| B2 | A future-dated eligibility assessment became the "newest" and overrode the current one. | A future-dated assessment blocks readiness. |
+| B3 | The importer accepted a future eligibility date. | Refused at validation. |
+| B4 | Preview and database both accepted the cases above. | Both now refuse all seven; the eighth (complete) case passes in both. |
+| K2 | The generic Claude instructions said the campaign had no policy or scorecard, contradicting the campaign context supplied with them. | Generic instructions defer to the context JSON; the campaign prompt carries the campaign's own policy. |
+| — | Staff export ordered eligibility by import time, not assessment date. | Ordered by `assessed_on`, then import time, as readiness does. |
+
+**Not defects** (tests kept as regression evidence): C1 attachments, downloads, exports and research
+context of another workspace are refused (404); C2 internal notes, private evidence, QC and rejected
+candidates never reach the client; D1/D2 concurrent and double-submitted imports create each record
+once, with no partial rows.
+
+## Found in the daily-workflow and browser test
+
+Fictional campaign, 30 fully qualified JSON 2.0 records, local production build.
+
+| Finding | Fix |
+|---|---|
+| With email approval on, every draft had to be written and submitted on its own prospect page (30 page visits, about 6 interactions each). | **Import messages → Submit matched as drafts for client approval** on the Outreach Desk (`submitEmailDrafts`, same checks as a single draft, each message in its own savepoint). Test A5. |
+| Import preview warned "Email … is not verified" on 2.0 rows that carry valid verification records. | The legacy warning applies only when a row has no 2.0 verification records. |
+| Client Overview listed the daily report under *Action required* as "Decisions requested" when it only recorded decisions already made. | Today's decisions are drafted under *What we worked on*; *Decisions needed* only lists what is waiting. `tests/import.test.ts` updated. |
+| Reply form defaulted *From* to "Someone else" when the prospect has one contact. | Defaults to the only contact. |
+| At 375 px, Today and the Outreach Desk scrolled sideways (campaign selector 117–182 px too wide); the client Outreach page overflowed by 161 px (activity log). | `select.field` capped at the container width; filter rows wrap; activity-log grid column can shrink. |
+
+Measured workflow (administrator): export context 1, paste 1, validate 1, import 1, open batch 1,
+publish 2; submit 30 drafts 4; record initial outreach for 30: 3; each reply 4–5; daily report 4.
+About 27 interactions for 30 prospects plus two replies; no per-prospect form. Client: bulk approve
+30 prospects in 5 interactions; email drafts are approved one at a time on each prospect page.
+
+## Remaining limitations
+
+- The client approves email drafts one by one (deliberate per-message consent; not changed).
+- Wide tables (batch prospects, Review Centre, Outreach Desk) scroll horizontally inside their panel
+  on tablet and mobile; nothing is cut off.

@@ -72,7 +72,7 @@ export default async function OutreachActivity({ params, searchParams }: { param
         <Stat label="Unique prospects contacted" value={unique} definition="Distinct prospects that received an initial email or follow-up in this period." />
         <Stat label="Delivery failures" value={failed} definition="Emails ProdDock recorded as undelivered (for example, a bounce). Not counted as contact." />
       </StatGrid>
-      <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
         <Section title="Activity log" bodyClassName="p-0">
           {data.events.length === 0 ? (
             <div className="px-4"><EmptyState title="No outreach recorded in this period." /></div>
