@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { InfoTip } from "@/components/client/info-tip";
-import { POLICY_DEFAULTS, type QualificationPolicy } from "@/lib/research/policy";
+import { FOOTER_TYPES, POLICY_DEFAULTS, type QualificationPolicy } from "@/lib/research/policy";
 
 /**
  * Compact Qualification & Outreach Policy section of the campaign form. Campaigns created before the
@@ -66,6 +66,23 @@ export function PolicyFields({ policy, isNew }: { policy: QualificationPolicy | 
               <div><label className="label" htmlFor="qp-rec">Target recipient jurisdictions</label><textarea id="qp-rec" name="qp.recipient_jurisdictions" rows={2} defaultValue={p.recipient_jurisdictions.join("\n")} className="field" placeholder="One per line, e.g. India, United Arab Emirates" /></div>
               <p className="hint">When recipient jurisdictions are listed, an assessment for any other jurisdiction does not qualify. When a sender jurisdiction is set, the assessment must record the same one.</p>
               <div><label className="label" htmlFor="qp-res">Campaign-specific restrictions</label><textarea id="qp-res" name="qp.campaign_restrictions" rows={2} defaultValue={p.campaign_restrictions ?? ""} className="field" placeholder="e.g. no outreach to public-sector bodies" /></div>
+            </fieldset>
+            <fieldset className="space-y-1.5">
+              <legend className="mb-1 text-[12.5px] font-semibold uppercase tracking-wide text-mute">Contact source and privacy notice</legend>
+              {box("official_website_source_only", "Only addresses published on the organisation's official website",
+                "Each address needs the exact official-website source URL, its original collection date and a privacy footer type. Inferred, pattern-generated and third-party-only addresses are blocked.")}
+              <div className="flex flex-wrap gap-x-4 gap-y-1 pl-6 text-[12.5px]">
+                {FOOTER_TYPES.map((f) => (
+                  <label key={f.type} className="flex items-start gap-1.5">
+                    <input type="checkbox" name={`qp.footer_${f.type}`} defaultChecked={p.allowed_footer_types.length === 0 || p.allowed_footer_types.includes(f.type)} className="mt-0.5" />
+                    <span>{f.label}</span>
+                  </label>
+                ))}
+              </div>
+              {box("require_privacy_footer_config", "Privacy notice configuration required before an address is ready to send",
+                "Privacy notice URL, sender identity, postal address, opt-out wording and footer text (Outreach approach settings).")}
+              {box("require_launch_approval", "Written client launch approval required before anything is ready to send",
+                "Recorded by a super administrator on the Compliance page.")}
             </fieldset>
             <fieldset className="space-y-1.5">
               <legend className="mb-1 text-[12.5px] font-semibold uppercase tracking-wide text-mute">Research geography</legend>

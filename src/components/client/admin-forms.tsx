@@ -192,7 +192,11 @@ export function ExclusionForm({ workspaceId, campaigns }: { workspaceId: string;
           <select id="x-scope" name="campaignId" className="field"><option value="">All campaigns in this workspace</option>{campaigns.map((c) => <option key={c.id} value={c.id}>Only {c.name}</option>)}</select></div>
         <div><label className="label" htmlFor="x-rev">Revisit on</label><input id="x-rev" name="revisitOn" type="date" className="field" /></div>
         <div><label className="label" htmlFor="x-notes">Notes</label><input id="x-notes" name="notes" className="field" /></div>
+        <div><label className="label" htmlFor="x-req">Opt-out received on</label><input id="x-req" name="requestedOn" type="date" className="field" />
+          <p className="hint">For opt-outs, hard bounces and complaints. Defaults to today. The response is due two business days later.</p></div>
+        <div><label className="label" htmlFor="x-chan">Received through</label><input id="x-chan" name="requestChannel" className="field" placeholder="e.g. Reply to the outreach mailbox" /></div>
       </div>
+      <p className="hint mt-2">Opt-outs, hard bounces and complaints apply to every campaign of this client. They take effect immediately: matching prospects are paused, follow-ups cleared, unsent drafts withdrawn and scheduled sends cancelled.</p>
       <div className="mt-3"><SubmitButton>Add exclusion</SubmitButton></div>
     </ActionForm>
   );

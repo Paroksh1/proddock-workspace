@@ -6,7 +6,7 @@
  */
 import { webUrl, type ResearchContact, type ResearchProspect, type TemplateInfo } from "./format";
 import type { QualificationPolicy } from "./policy";
-import { POLICY_DEFAULTS, geographyBlockReason, normJurisdiction } from "./policy";
+import { POLICY_DEFAULTS, deriveFooterType, domainOf, geographyBlockReason, normJurisdiction, sourceBlockReason } from "./policy";
 import { providerResultMeaning, reconcileVerification, type ReadinessState, type VerificationStatus } from "./verification";
 
 export interface ContactCheck {
@@ -36,7 +36,22 @@ function latest(c: ResearchContact) {
   return [...c.verifications].sort((a, b) => (Date.parse(b.verified_at ?? "") || 0) - (Date.parse(a.verified_at ?? "") || 0))[0] ?? null;
 }
 
-export function checkContact(c: ResearchContact, pol: QualificationPolicy, now = Date.now()): ContactCheck {
+/**
+ * One researched contact against the policy. orgDomain is the organisation's official website domain, used by the
+ * official-website source rule (mirrors app.contact_readiness, which applies that rule after its own checks).
+ */
+export function checkContact(c: ResearchContact, pol: QualificationPolicy, now = Date.now(), orgDomain: string | null = null): ContactCheck {
+  const core = checkContactCore(c, pol, now);
+  if (!c.email || core.code === "outreach_blocked") return core;
+  const d = c.email_discovery;
+  const src = sourceBlockReason(pol, orgDomain, {
+    method: d?.method ?? null, publication: d?.publication ?? null, source_url: d?.source_url ?? null, discovered_on: d?.discovered_on ?? null,
+    footer_type: deriveFooterType(d), historical_approval: null,
+  }, new Date(now).toISOString().slice(0, 10));
+  return src ? { ...core, ok: false, code: "contact_unavailable", reason: src } : core;
+}
+
+function checkContactCore(c: ResearchContact, pol: QualificationPolicy, now: number): ContactCheck {
   const fail = (code: ReadinessState, reason: string, verification: VerificationStatus | null = null, complete = false): ContactCheck =>
     ({ ok: false, code, reason, verification, verificationComplete: complete });
   if (!c.email) return fail("contact_unavailable", "No business email address.");
@@ -136,7 +151,8 @@ export function previewReadiness(p: ResearchProspect, policy: QualificationPolic
   }
 
   const order = p.contacts.map((c, i) => ({ c, i })).sort((a, b) => Number(b.c.primary) - Number(a.c.primary));
-  const checks = order.map(({ c, i }) => ({ i, r: checkContact(c, pol, now) }));
+  const orgDomain = domainOf(p.organisation.website);
+  const checks = order.map(({ c, i }) => ({ i, r: checkContact(c, pol, now, orgDomain) }));
   const good = checks.find((x) => x.r.ok) ?? null;
   const firstFail = checks.find((x) => !x.r.ok && p.contacts[x.i]!.email) ?? null;
   const deliverable = checks.some((x) => x.r.verification === "valid" && x.r.verificationComplete);

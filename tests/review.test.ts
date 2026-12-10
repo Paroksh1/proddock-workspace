@@ -52,6 +52,11 @@ const { applyPolicyPatch } = await import("@/lib/research/policy-patch");
 
 const TZ = "Europe/London";
 const ILLUSTRATIVE = "ExampleVerify (illustrative)";
+/**
+ * A verification time later than the one the import stamped (host clock), so "the newest record" does not
+ * depend on the database clock agreeing with the host's (a local Docker VM clock can drift).
+ */
+const newer = () => new Date(Date.now() + 5_000).toISOString();
 const today = () => new Date().toISOString().slice(0, 10);
 const daysAgo = (d: number) => new Date(Date.now() - d * 86400_000).toISOString();
 const dayOnly = (d: number) => daysAgo(d).slice(0, 10);
@@ -264,7 +269,7 @@ describe("1. Qualification enforcement", () => {
     // A 'valid' status stored with a provider result that means catch-all (bypassing the importer).
     const pid = ids.CTROK!;
     await sql`insert into email_verifications (workspace_id, prospect_id, email, provider, provider_result, status, verified_at, evidence, origin, is_illustrative, dedupe_key)
-      select workspace_id, id, ${mail("CTROK")}, ${ILLUSTRATIVE}, 'accept_all', 'valid', now(), 'Illustrative.', 'manual', true, ${'test:' + uuid()} from prospects where id = ${pid}`;
+      select workspace_id, id, ${mail("CTROK")}, ${ILLUSTRATIVE}, 'accept_all', 'valid', ${newer()}::timestamptz, 'Illustrative.', 'manual', true, ${'test:' + uuid()} from prospects where id = ${pid}`;
     const r = await readiness(pid);
     expect(r.publish_ok).toBe(false);
     expect(r.state).toBe("verification_failed");
@@ -396,7 +401,7 @@ describe("2. Actual recipient and email draft approval", () => {
 
   it("2h: a revised prospect that no longer satisfies mandatory verification cannot be published", async () => {
     await sql`insert into email_verifications (workspace_id, prospect_id, email, provider, provider_result, status, verified_at, origin, is_illustrative, dedupe_key)
-      select workspace_id, id, ${mail("REVISE")}, ${ILLUSTRATIVE}, 'undeliverable', 'invalid', now(), 'manual', true, ${'test:' + uuid()} from prospects where id = ${D.revPid}`;
+      select workspace_id, id, ${mail("REVISE")}, ${ILLUSTRATIVE}, 'undeliverable', 'invalid', ${newer()}::timestamptz, 'manual', true, ${'test:' + uuid()} from prospects where id = ${D.revPid}`;
     await sql`update prospects set relevance = relevance || ' Updated.', has_unpublished_changes = true where id = ${D.revPid}`;
     actAs(ops);
     const r = await publishRevision({ ok: false }, form({ id: D.revPid, kind: "minor_correction", summary: "Updated the selection reason." }));

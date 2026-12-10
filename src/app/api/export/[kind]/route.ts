@@ -5,6 +5,7 @@ import { toCsv } from "@/lib/csv";
 import { rateLimit } from "@/lib/rate-limit";
 import { labelOf, APPROVAL_STATUS, OUTREACH_STATUS, OUTCOME, RESPONSE_CATEGORY, DECISION, REJECTION_REASONS, OUTREACH_KIND } from "@/lib/labels";
 import type { Snapshot } from "@/lib/snapshot";
+import { suppressionExport } from "@/server/compliance";
 
 /**
  * CSV exports. Staff exports read operational tables (RLS: workspace staff). Client exports are
@@ -86,6 +87,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
         where d.workspace_id = ${wsId} and (${staff} or cp.id is not null) order by d.decided_at`;
       headers = ["Organisation", "Decision", "Reason", "Comment", "Revisit on", "Decided at (UTC)", "Decided by", "Version"];
       rows = data.map((r) => [r.organisation_name, labelOf(DECISION, r.decision as string), r.reason_code ? labelOf(REJECTION_REASONS, r.reason_code as string) : "", r.comment, r.revisit_on, r.decided_at, r.decided_by, r.version_number]);
+    } else if (kind === "suppressions") {
+      // Staff only: the client's suppression list (opt-outs, hard bounces, complaints), handed to the client on request.
+      if (!staff) return null;
+      ({ headers, rows } = await suppressionExport(tx, wsId));
     } else return null;
     await tx`select app.log_event(${wsId}::uuid, 'export.csv', 'workspace', ${wsId}::uuid, ${`${user.fullName} exported ${kind} (${rows.length} rows).`}, null, null, false)`;
     return { headers, rows };

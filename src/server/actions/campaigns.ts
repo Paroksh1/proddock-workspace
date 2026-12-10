@@ -231,6 +231,8 @@ const exclusionSchema = z.object({
   level: z.enum(["organisation", "contact"]).default("organisation"),
   notes: optText(2000),
   revisitOn: optDate,
+  requestedOn: optDate,
+  requestChannel: optText(200),
 });
 const SUPPRESSING = ["opt_out", "hard_bounce", "complaint"];
 
@@ -242,15 +244,22 @@ export async function addExclusion(_prev: ActionResult, fd: FormData): Promise<A
   if (!d.organisation && !d.domainOrEmail) return { ok: false, error: "Enter an organisation, domain or email address." };
   if (d.level === "contact" && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(d.domainOrEmail ?? "")) return { ok: false, error: "A contact-level entry needs the exact email address." };
   const suppression = SUPPRESSING.includes(d.reason);
+  const today = new Date().toISOString().slice(0, 10);
+  if (d.requestedOn && d.requestedOn > today) return { ok: false, error: "The date the request was received cannot be in the future." };
   try {
     return await asUser(user.id, async (tx) => {
-      await tx`insert into exclusions (workspace_id, campaign_id, organisation, domain_or_email, reason, scope, notes, revisit_on, added_by, level, is_suppression, basis, requested_on)
+      // Suppressions always apply to the whole workspace (the database enforces this too).
+      const [x] = await tx<{ id: string; response_due_on: string | null }[]>`
+        insert into exclusions (workspace_id, campaign_id, organisation, domain_or_email, reason, scope, notes, revisit_on, added_by, level, is_suppression, basis, requested_on, request_channel)
                values (${d.workspaceId}, ${d.campaignId ?? null}, ${d.level === "contact" ? null : d.organisation}, ${d.domainOrEmail?.toLowerCase() ?? null}, ${d.reason},
-                       ${d.campaignId ? "campaign" : "workspace"}, ${d.notes}, ${suppression ? null : d.revisitOn}, ${user.id}, ${d.level}, ${suppression},
-                       ${suppression ? "Recorded manually by ProdDock" : null}, ${suppression ? new Date().toISOString().slice(0, 10) : null})`;
-      await tx`select app.log_event(${d.workspaceId}::uuid, 'exclusion.added', 'exclusion', null,
+                       ${d.campaignId && !suppression ? "campaign" : "workspace"}, ${d.notes}, ${suppression ? null : d.revisitOn}, ${user.id}, ${d.level}, ${suppression},
+                       ${suppression ? "Recorded manually by ProdDock" : null}, ${suppression ? (d.requestedOn ?? today) : null}, ${suppression ? d.requestChannel : null})
+        returning id, response_due_on::text`;
+      await tx`select app.log_event(${d.workspaceId}::uuid, 'exclusion.added', 'exclusion', ${x!.id}::uuid,
         ${`Exclusion added: ${d.organisation ?? d.domainOrEmail} (${d.reason.replace(/_/g, " ")}).`}, null, null, false)`;
-      return { ok: true, message: "Added to the exclusion list. Outreach to matching prospects is now blocked." };
+      return { ok: true, message: suppression
+        ? `Suppression recorded for every campaign of this client. Outreach is blocked now.${x!.response_due_on ? ` Response due by ${x!.response_due_on}.` : ""}`
+        : "Added to the exclusion list. Outreach to matching prospects is now blocked." };
     });
   } catch (e) {
     return { ok: false, error: dbErrorMessage(e) };

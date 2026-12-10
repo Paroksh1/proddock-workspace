@@ -31,9 +31,28 @@ export interface QualificationPolicy {
   /** Research geography: countries new research may come from (empty = any) and countries paused for new research. */
   permitted_countries: string[];
   paused_countries: string[];
+  /**
+   * Contact source and privacy controls (opt-in; off unless a campaign sets them).
+   * official_website_source_only: only addresses published on the organisation's official website, with the exact
+   * source URL, the original collection date and a privacy footer type (A, B or C) recorded.
+   */
+  official_website_source_only: boolean;
+  /** Footer types the campaign accepts. Empty means A, B and C. B and C also need the client's written approval reference. */
+  allowed_footer_types: FooterType[];
+  /** No send-ready status until the privacy notice URL, sender identity, postal address, opt-out wording and footer text are set. */
+  require_privacy_footer_config: boolean;
+  /** No send-ready status until written client launch approval is recorded for the campaign. */
+  require_launch_approval: boolean;
   /** Bookkeeping */
   adopted_on: string | null;
 }
+
+export type FooterType = "A" | "B" | "C";
+export const FOOTER_TYPES: { type: FooterType; label: string }[] = [
+  { type: "A", label: "A: published on the official website" },
+  { type: "B", label: "B: historical provider discovery, later confirmed on the official website" },
+  { type: "C", label: "C: historical job-posting discovery, later confirmed on the official website" },
+];
 
 export const POLICY_DEFAULTS: QualificationPolicy = {
   require_selection_evidence: true,
@@ -53,6 +72,10 @@ export const POLICY_DEFAULTS: QualificationPolicy = {
   eligibility_max_age_days: null,
   permitted_countries: [],
   paused_countries: [],
+  official_website_source_only: false,
+  allowed_footer_types: [],
+  require_privacy_footer_config: false,
+  require_launch_approval: false,
   adopted_on: null,
 };
 
@@ -81,6 +104,8 @@ export function geographyBlockReason(pol: Pick<QualificationPolicy, "permitted_c
 const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
 const numOrNull = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : null);
 const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim()).slice(0, 30) : []);
+const footerList = (v: unknown): FooterType[] =>
+  [...new Set(list(v).map((x) => x.toUpperCase()).filter((x): x is FooterType => x === "A" || x === "B" || x === "C"))];
 const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 2000) : null);
 
 /** The stored policy merged over the ProdDock defaults. Null when the campaign has not adopted a policy. */
@@ -110,6 +135,10 @@ export function normalisePolicy(r: Record<string, unknown>): QualificationPolicy
     eligibility_max_age_days: numOrNull(r.eligibility_max_age_days),
     permitted_countries: list(r.permitted_countries),
     paused_countries: list(r.paused_countries),
+    official_website_source_only: bool(r.official_website_source_only, d.official_website_source_only),
+    allowed_footer_types: footerList(r.allowed_footer_types),
+    require_privacy_footer_config: bool(r.require_privacy_footer_config, d.require_privacy_footer_config),
+    require_launch_approval: bool(r.require_launch_approval, d.require_launch_approval),
     adopted_on: text(r.adopted_on),
   };
 }
@@ -147,6 +176,11 @@ export function policyFromForm(fd: FormData, previous: QualificationPolicy | nul
     eligibility_max_age_days: eAge.v,
     permitted_countries: lines("permitted_countries"),
     paused_countries: lines("paused_countries"),
+    official_website_source_only: on("official_website_source_only"),
+    allowed_footer_types: (["A", "B", "C"] as FooterType[]).filter((f) => on(`footer_${f}`)).length === 3
+      ? [] : (["A", "B", "C"] as FooterType[]).filter((f) => on(`footer_${f}`)),
+    require_privacy_footer_config: on("require_privacy_footer_config"),
+    require_launch_approval: on("require_launch_approval"),
     adopted_on: previous?.adopted_on ?? new Date().toISOString().slice(0, 10),
   };
   if (policy.require_published_email && !policy.allow_inferred_email) {
@@ -174,6 +208,10 @@ export const POLICY_LABELS: Record<keyof QualificationPolicy, string> = {
   eligibility_max_age_days: "Eligibility review period (days)",
   permitted_countries: "Research geography: permitted countries",
   paused_countries: "Research geography: paused countries",
+  official_website_source_only: "Official-website-published addresses only (source URL, collection date, footer type)",
+  allowed_footer_types: "Permitted privacy footer types",
+  require_privacy_footer_config: "Privacy notice configuration required before send-ready",
+  require_launch_approval: "Written client launch approval required before send-ready",
   adopted_on: "Policy adopted",
 };
 
@@ -194,5 +232,49 @@ export function policyGaps(p: QualificationPolicy | null, hasThreshold: boolean)
   if (p.require_verification && p.verification_max_age_days === null) gaps.push("No verification freshness period is set, so verification age is not checked.");
   if (p.require_eligibility && !p.sender_jurisdiction) gaps.push("Sender jurisdiction is not recorded.");
   if (p.require_eligibility && p.recipient_jurisdictions.length === 0) gaps.push("Target recipient jurisdictions are not recorded.");
+  if (p.official_website_source_only && p.allowed_footer_types.length === 0) gaps.push("All three privacy footer types (A, B, C) are permitted; restrict them if historical sources are not approved.");
   return gaps;
+}
+
+/** Bare domain from a URL or email address. Mirrors app.domain_of() in the database. */
+export function domainOf(v: string | null | undefined): string | null {
+  const s = (v ?? "").trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^(.*@)?(www\.)?/, "").replace(/[/:?#].*$/, "");
+  return s || null;
+}
+
+/**
+ * The footer type an imported address takes from its recorded discovery. Historical types (B, C) are never
+ * inferred: they need the client's written approval, recorded by an administrator.
+ */
+export function deriveFooterType(d: { method: string | null; publication: string | null; source_url: string | null; source_type: string | null } | null | undefined): FooterType | null {
+  if (!d || d.method !== "published_source" || d.publication !== "published") return null;
+  if (!/^https?:\/\//i.test(d.source_url ?? "") || /job/i.test(d.source_type ?? "")) return null;
+  return "A";
+}
+
+/** Why an address does not meet the official-website source rule. Mirrors app.source_block_reason(). */
+export function sourceBlockReason(
+  pol: Pick<QualificationPolicy, "official_website_source_only" | "allowed_footer_types">,
+  orgDomain: string | null,
+  c: { method: string | null; publication: string | null; source_url: string | null; discovered_on: string | null; footer_type: FooterType | null; historical_approval: string | null },
+  today = new Date().toISOString().slice(0, 10),
+): string | null {
+  if (!pol.official_website_source_only) return null;
+  const types = pol.allowed_footer_types.length ? pol.allowed_footer_types : (["A", "B", "C"] as FooterType[]);
+  if (c.publication !== "published" || !["published_source", "provider_lookup"].includes(c.method ?? ""))
+    return "Only addresses published on the organisation's official website are permitted; this address is not recorded as published there.";
+  if (!c.source_url?.trim()) return "The exact official website page where this address is published is not recorded.";
+  if (!/^https?:\/\//i.test(c.source_url)) return "The recorded source is not a web address on the organisation's official website.";
+  if (!orgDomain) return "The organisation's official website is not recorded, so the address source cannot be confirmed as official.";
+  const host = domainOf(c.source_url);
+  if (host !== orgDomain && !(host ?? "").endsWith(`.${orgDomain}`)) return `The source page (${host}) is not on the organisation's official website (${orgDomain}).`;
+  if (!c.discovered_on) return "The original collection date of this address is not recorded.";
+  if (c.discovered_on > today) return "The recorded collection date is in the future.";
+  if (!c.footer_type) return "The privacy footer type (A, B or C) for this address is not recorded.";
+  if (!types.includes(c.footer_type)) return `Privacy footer type ${c.footer_type} is not permitted for this campaign.`;
+  if (c.footer_type === "A" && c.method !== "published_source")
+    return "Footer type A applies only to addresses found on the official website; record the historical source type (B or C).";
+  if (c.footer_type !== "A" && (c.historical_approval ?? "").trim().length < 5)
+    return `A historical (type ${c.footer_type}) address needs the client's written approval to retain it recorded.`;
+  return null;
 }

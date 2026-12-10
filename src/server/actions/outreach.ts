@@ -505,10 +505,12 @@ export async function recordResponse(_prev: ActionResult, fd: FormData): Promise
           from prospects p where p.id = ${d.prospectId}`;
         if (contactScope && !pp!.email) return { ok: false, error: "The chosen contact has no email address to suppress. Record an organisation-wide suppression instead." };
         // A suppression: recorded with the original request and date, and protected from imports and casual removal.
-        await tx`insert into exclusions (workspace_id, organisation, domain_or_email, reason, scope, notes, added_by, level, is_suppression, basis, requested_on, source_response_id)
+        // The database applies it at once (app.apply_suppression): follow-ups cleared, drafts withdrawn, scheduled sends cancelled.
+        await tx`insert into exclusions (workspace_id, organisation, domain_or_email, reason, scope, notes, added_by, level, is_suppression, basis, requested_on, source_response_id, request_channel)
                  values (${pr.workspace_id}, ${contactScope ? null : pp!.organisation_name}, ${pp!.email}, 'opt_out', 'workspace',
                          'Added automatically when an unsubscribe / do-not-contact response was recorded.', ${user.id},
-                         ${contactScope ? "contact" : "organisation"}, true, 'Unsubscribe or do-not-contact request', ${at.toISOString().slice(0, 10)}, ${resp!.id})`;
+                         ${contactScope ? "contact" : "organisation"}, true, 'Unsubscribe or do-not-contact request', ${at.toISOString().slice(0, 10)}, ${resp!.id},
+                         'Reply received in the outreach mailbox (recorded as a response)')`;
         // Pending outreach leaves the ready queues; history is kept.
         if (!contactScope) {
           await tx`update prospects set outreach_status = case when outreach_status in ('message_prepared', 'ready', 'scheduled') then 'paused' else outreach_status end,

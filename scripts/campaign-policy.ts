@@ -1,5 +1,5 @@
 /**
- * Reviewed, versioned change to a campaign's Qualification & Outreach Policy.
+ * Reviewed, versioned change to a campaign's Qualification & Outreach Policy (and, optionally, its text settings).
  *
  *   npx tsx scripts/campaign-policy.ts --campaign <uuid> --as <staff email> --patch <file.json> --note "Why" [--expect-version N] [--apply]
  *
@@ -29,11 +29,15 @@ async function main() {
     console.error('Usage: npx tsx scripts/campaign-policy.ts --campaign <uuid> --as <staff email> --patch <file.json> --note "Why" [--expect-version N] [--apply]');
     process.exit(1);
   }
-  const patch = JSON.parse(readFileSync(patchFile, "utf8")) as Partial<QualificationPolicy>;
+  // The patch file is either a policy patch, or { "policy": {...}, "settings": {...} } to change text settings too.
+  const raw = JSON.parse(readFileSync(patchFile, "utf8")) as Record<string, unknown>;
+  const wrapped = "policy" in raw || "settings" in raw;
+  const patch = (wrapped ? raw.policy ?? {} : raw) as Partial<QualificationPolicy>;
+  const settings = (wrapped ? raw.settings : undefined) as Record<string, string | null> | undefined;
   const [user] = await sql<{ id: string; global_role: string }[]>`select id, global_role from profiles where lower(email) = ${as}`;
   if (!user || !["super_admin", "operations"].includes(user.global_role)) throw new Error(`${as} is not a ProdDock staff account.`);
   const r = await asUser(user.id, (tx) => applyPolicyPatch(tx, {
-    userId: user.id, campaignId, patch, note, dryRun: !apply, expectedVersion: expect ? Number(expect) : undefined,
+    userId: user.id, campaignId, patch, settings, note, dryRun: !apply, expectedVersion: expect ? Number(expect) : undefined,
   }));
   console.log(JSON.stringify({ mode: apply ? "applied" : "dry run", campaign: r.campaignName, adopted_now: r.adopted, changed: r.changed,
     new_settings_version: r.version, before: r.before, after: r.after }, null, 2));
