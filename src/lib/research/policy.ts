@@ -246,10 +246,21 @@ export function domainOf(v: string | null | undefined): string | null {
  * The footer type an imported address takes from its recorded discovery. Historical types (B, C) are never
  * inferred: they need the client's written approval, recorded by an administrator.
  */
-export function deriveFooterType(d: { method: string | null; publication: string | null; source_url: string | null; source_type: string | null } | null | undefined): FooterType | null {
+export function deriveFooterType(
+  d: { method: string | null; publication: string | null; source_url: string | null; source_type: string | null } | null | undefined,
+  /** The organisation's official website domain. When given (null = no website recorded), the source page must be on it. */
+  orgDomain?: string | null,
+): FooterType | null {
   if (!d || d.method !== "published_source" || d.publication !== "published") return null;
   if (!/^https?:\/\//i.test(d.source_url ?? "") || /job/i.test(d.source_type ?? "")) return null;
+  if (orgDomain !== undefined && !onDomain(d.source_url, orgDomain)) return null;
   return "A";
+}
+
+/** Whether a web address is on the given domain or one of its subdomains. */
+export function onDomain(url: string | null | undefined, domain: string | null): boolean {
+  const host = domainOf(url);
+  return !!host && !!domain && (host === domain || host.endsWith(`.${domain}`));
 }
 
 /** Why an address does not meet the official-website source rule. Mirrors app.source_block_reason(). */

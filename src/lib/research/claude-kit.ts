@@ -268,12 +268,16 @@ const contactV2 = {
       type: ["object", "null"], additionalProperties: false,
       properties: {
         method: { type: ["string", "null"], enum: ["published_source", "provider_lookup", "provider_pattern", "client_supplied", "direct_correspondence", "other", null], description: "Required for the contact to qualify, together with at least one of source_url, source_type or excerpt." },
-        source_url: text("Where the address was found.", 1000),
+        source_url: text("Where the address was found: the exact page. For official-website sourcing, a page on the organisation's own website (same domain as organisation.website, or a subdomain).", 1000),
         source_type: text("e.g. company website, press release, provider database.", 120),
-        discovered_on: date("YYYY-MM-DD."),
+        discovered_on: date("YYYY-MM-DD the address was first collected (the original collection date). Never in the future."),
         publication: { type: ["string", "null"], enum: ["published", "inferred", "other_approved", null], description: "published = publicly listed in the source; inferred = produced by a provider pattern; other_approved = another approved method." },
         excerpt: text("The relevant source excerpt or evidence reference.", 1000),
         notes: text("Source restrictions or other notes.", 1000),
+        privacy_footer_type: {
+          type: ["string", "null"], enum: ["A", "B", "C", null],
+          description: "Optional cross-check. The CRM derives the privacy footer type from this record and never stores the value given here: A is recorded when method is published_source, publication is published and source_url is on the organisation's own website (not a job posting). B and C are historical types recorded only by ProdDock with the client's written approval; new research uses A.",
+        },
       },
     },
     verifications: { type: "array", maxItems: 10, items: verificationSchema, description: "External verification records for this exact address, oldest to newest. Do not copy a verification from another address." },
@@ -403,7 +407,7 @@ export const EXAMPLE_RESEARCH = {
           source: "Company website, contact page", notes: null, primary: true, role_type: "primary", decision_relevance: "Published contact for development projects.",
           role_verification: { status: "confirmed", source: "https://example.com/contact", checked_on: "2026-12-08" },
           email_type: "role_based",
-          email_discovery: { method: "published_source", source_url: "https://example.com/contact", source_type: "company website", discovered_on: "2026-12-08", publication: "published", excerpt: "Projects enquiries: projects@example.com", notes: null },
+          email_discovery: { method: "published_source", source_url: "https://example.com/contact", source_type: "official website", discovered_on: "2026-12-08", publication: "published", excerpt: "Projects enquiries: projects@example.com (mailto link on the contact page)", notes: null, privacy_footer_type: "A" },
           verifications: [illustrativeVerification("projects@example.com", "2026-12-08T09:30:00Z")],
           eligibility: {
             recipient_jurisdiction: "United Kingdom", sender_jurisdiction: "India", framework: "UK PECR and UK GDPR (corporate subscriber)",
@@ -469,6 +473,7 @@ export function claudeInstructions(ctx: InstructionContext = {}): string {
     `   - Sender jurisdiction: ${p.sender_jurisdiction ? `${p.sender_jurisdiction} (the assessment must record the same sender jurisdiction)` : "not recorded by ProdDock"}. Target recipient jurisdictions: ${p.recipient_jurisdictions.length ? `${p.recipient_jurisdictions.join(", ")} only` : "not recorded by ProdDock"}.`,
     p.permitted_countries?.length ? `   - Research geography: new prospects only from ${p.permitted_countries.join(", ")}. Organisations elsewhere go to excluded_candidates (category "other", explanation "outside campaign geography").` : null,
     p.paused_countries?.length ? `   - Paused for new research: ${p.paused_countries.join(", ")}. Do not research new prospects there.` : null,
+    p.official_website_source_only ? `   - Official-website sources only: accept an address only if it is published on the organisation's own website. Record "email_discovery" with "method": "published_source", "publication": "published", "source_url": the exact page on the organisation's own website (the domain of organisation.website or a subdomain), "source_type": "official website", "discovered_on": the date you collected it, and "excerpt": the text or mailto link showing the address. The CRM then records privacy footer type A automatically. Addresses found only through an email-finding service, a job posting, a directory or a pattern do not qualify for new research (list the organisation in excluded_candidates); a provider such as Hunter may be used for verification only.` : null,
     p.campaign_restrictions ? `   - Campaign restrictions: ${p.campaign_restrictions}` : null,
   ].filter(Boolean).join("\n") : generic
     ? "   - Apply the \"qualification_policy\" in the campaign's research context exactly as given (verification freshness, approved providers, jurisdictions, research geography and paused countries, restrictions). If it is not adopted, still record verification and eligibility where you have them."

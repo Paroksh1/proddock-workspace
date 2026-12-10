@@ -158,7 +158,7 @@ export function tableToResearch(rows: string[][], mapping: Record<number, string
       const pub = v("contact_email_publication")?.toLowerCase() ?? null;
       const publication = pub ? (pub.startsWith("pub") ? "published" : pub.startsWith("inf") ? "inferred" : "other_approved") : null;
       if (publication || v("contact_email_source_url")) {
-        first.email_discovery = { method: null, source_url: v("contact_email_source_url"), source_type: null, discovered_on: null, publication, excerpt: null, notes: null };
+        first.email_discovery = { method: null, source_url: v("contact_email_source_url"), source_type: null, discovered_on: null, publication, excerpt: null, notes: null, privacy_footer_type: null };
       }
       if (v("verification_provider") || v("verification_result") || v("verification_status")) {
         first.verifications = [normaliseVerification({ provider: v("verification_provider"), provider_result: v("verification_result"), status: v("verification_status"), verified_at: v("verified_at") })];

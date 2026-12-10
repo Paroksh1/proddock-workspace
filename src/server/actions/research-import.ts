@@ -11,7 +11,7 @@ import {
   checkProspect, fingerprintSource, hasErrors, normaliseProspect, parseResearchJson, qcFlags, toProspectInput, webUrl,
   type ExcludedCandidate, type Issue, type QcReport, type ResearchProspect, type ResearchRun, type TemplateInfo,
 } from "@/lib/research/format";
-import { deriveFooterType, effectivePolicy, type QualificationPolicy } from "@/lib/research/policy";
+import { deriveFooterType, domainOf, effectivePolicy, type QualificationPolicy } from "@/lib/research/policy";
 import { PERMANENT_REJECTIONS, reconcileVerification, type Readiness } from "@/lib/research/verification";
 import { parseResearchText } from "@/lib/research/text-parser";
 import { extractResearchFile } from "@/server/research-extract";
@@ -365,7 +365,9 @@ async function persistQualification(tx: Tx, userId: string, ws: string, prospect
                email_type = ${c.email_type}, email_discovery_method = ${d?.method ?? null}, email_source_url = ${webUrl(d?.source_url ?? null).url},
                email_source_type = ${d?.source_type ?? null}, email_discovered_on = ${d?.discovered_on ?? null}, email_publication = ${d?.publication ?? null},
                email_source_excerpt = ${d?.excerpt ?? null}, email_source_notes = ${d?.notes ?? null},
-               privacy_footer_type = coalesce(privacy_footer_type, ${deriveFooterType(d ? { ...d, source_url: webUrl(d.source_url ?? null).url } : null)})
+               -- Type A follows the recorded source; historical types B and C are recorded by staff with the client's approval and kept.
+               privacy_footer_type = case when privacy_footer_type in ('B', 'C') then privacy_footer_type
+                 else ${deriveFooterType(d ? { ...d, source_url: webUrl(d.source_url ?? null).url } : null, domainOf(p.organisation.website))} end
              where id = ${row.id}`;
     if (!c.email) continue;
     for (const v of c.verifications) {

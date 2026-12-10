@@ -46,7 +46,7 @@ export function checkContact(c: ResearchContact, pol: QualificationPolicy, now =
   const d = c.email_discovery;
   const src = sourceBlockReason(pol, orgDomain, {
     method: d?.method ?? null, publication: d?.publication ?? null, source_url: d?.source_url ?? null, discovered_on: d?.discovered_on ?? null,
-    footer_type: deriveFooterType(d), historical_approval: null,
+    footer_type: deriveFooterType(d, orgDomain), historical_approval: null,
   }, new Date(now).toISOString().slice(0, 10));
   return src ? { ...core, ok: false, code: "contact_unavailable", reason: src } : core;
 }

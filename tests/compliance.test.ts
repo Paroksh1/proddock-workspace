@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { toLocalInput } from "@/lib/format";
-import { parseResearchJson } from "@/lib/research/format";
+import { checkProspect, parseResearchJson } from "@/lib/research/format";
 import { previewReadiness } from "@/lib/research/readiness";
 import { effectivePolicy } from "@/lib/research/policy";
 import type { Readiness } from "@/lib/research/verification";
@@ -63,7 +63,7 @@ let WS = "", WS2 = "", CAMP = "", LEGACY = "";
 
 interface C {
   email: string;
-  d?: Partial<{ method: string; source_url: string | null; source_type: string | null; discovered_on: string | null; publication: string }>;
+  d?: Partial<{ method: string; source_url: string | null; source_type: string | null; discovered_on: string | null; publication: string; excerpt: string | null }>;
   v?: Partial<{ status: string; provider_result: string; verified_at: string }>;
 }
 const orgName = (key: string) => `${createHash("sha256").update(key + RUN).digest("hex").slice(0, 12)} ${key}`;
@@ -487,5 +487,77 @@ describe("4. Privacy-notice deadlines and isolation", () => {
     await expect(asUser(client2.id, (tx) => tx`update campaigns set launch_approved_on = null where id = ${CAMP}`)).resolves.toBeDefined();
     const [c] = await sql<{ launch_approved_on: string | null }[]>`select launch_approved_on::text from campaigns where id = ${CAMP}`;
     expect(c!.launch_approved_on).not.toBeNull();
+  });
+});
+
+// =============================================================================================
+// 5. A complete research JSON fills every compliance field on import (no manual entry)
+// =============================================================================================
+describe("5. Research JSON import populates the compliance fields", () => {
+  const withContactSource = (p: ReturnType<typeof prospect>) => {
+    (p.sources as unknown[]).push({ title: `Staff page ${p.ref}`, url: p.contacts[0]!.email_discovery.source_url, published_on: null, accessed_on: dbDay(-2),
+      finding: "Publishes the club director's address (mailto link).", reliability: "primary_source", visibility: "client", related_to: { kind: "contact", contact: 1, criterion: null } });
+    return p;
+  };
+  const declare = (p: ReturnType<typeof prospect>, footer: string) => {
+    (p.contacts[0]!.email_discovery as Record<string, unknown>).privacy_footer_type = footer;
+    return p;
+  };
+  let ids: Record<string, string> = {};
+  let parsed: Awaited<ReturnType<typeof load>>["parsed"];
+
+  beforeAll(async () => {
+    const r = await load(CAMP, [
+      withContactSource(declare(prospect("FULL", { d: { excerpt: "Club director: mailto link on the staff page" } }), "A")),
+      declare(prospect("CLAIMA", { d: { source_url: `https://directory-${RUN}.example/clubs/claima` } }), "A"),
+      declare(prospect("CLAIMB", { d: { method: "provider_lookup", source_type: "Hunter discovery, confirmed on the official website" } }), "B"),
+      prospect("JOBPOST", { d: { source_type: "job posting" } }),
+    ]);
+    ids = r.ids; parsed = r.parsed;
+  });
+
+  it("source category, exact source URL, collection date, evidence, verification and footer type A are all recorded", async () => {
+    const [c] = await sql<Record<string, unknown>[]>`
+      select email_discovery_method, email_publication, email_source_url, email_source_type, email_discovered_on::text as collected, email_source_excerpt,
+             privacy_footer_type, historical_source_approval from prospect_contacts where prospect_id = ${ids.FULL!} and is_primary`;
+    expect(c).toMatchObject({
+      email_discovery_method: "published_source", email_publication: "published", email_source_url: `https://${host("FULL")}/contact`,
+      email_source_type: "official website", collected: dbDay(-2), email_source_excerpt: "Club director: mailto link on the staff page",
+      privacy_footer_type: "A", historical_source_approval: null,
+    });
+    const [v] = await sql<{ provider: string; status: string; provider_result: string; verified_at: Date | null; evidence: string | null }[]>`
+      select provider, status, provider_result, verified_at, evidence from email_verifications where prospect_id = ${ids.FULL!}`;
+    expect(v).toMatchObject({ provider: ILLUSTRATIVE, status: "valid", provider_result: "deliverable" });
+    expect(v!.verified_at).not.toBeNull();
+    expect(v!.evidence).toBeTruthy();
+    const ev = await sql<{ url: string; contact_id: string | null }[]>`select url, contact_id from prospect_evidence where prospect_id = ${ids.FULL!} and contact_id is not null`;
+    expect(ev.map((e) => e.url)).toEqual([`https://${host("FULL")}/contact`]);
+    const [e] = await sql<{ status: string }[]>`select status from eligibility_assessments where prospect_id = ${ids.FULL!}`;
+    expect(e!.status).toBe("eligible");
+    // Passes the source rule with no manual step; nothing is approved automatically and the gates still apply.
+    const r = await readiness(ids.FULL!);
+    expect(r.publish_ok, r.reason ?? "").toBe(true);
+    const [p] = await sql<{ approval_status: string; outreach_status: string; score_total: number }[]>`select approval_status, outreach_status, score_total from prospects where id = ${ids.FULL!}`;
+    expect(p!.approval_status).not.toBe("approved");
+    expect(p!.outreach_status).toBe("not_contacted");
+    expect(Number(p!.score_total)).toBe(8);
+    expect(checkProspect(parsed.prospects.find((x) => x.ref === "FULL")!, null).filter((i) => i.field?.includes("privacy_footer_type"))).toEqual([]);
+  });
+
+  it("a declared footer type is never taken from the file: unsupported A, historical B and job postings get none and are blocked", async () => {
+    for (const key of ["CLAIMA", "CLAIMB", "JOBPOST"]) {
+      expect((await contactOf(ids[key]!)).privacy_footer_type, key).toBeNull();
+      expect((await readiness(ids[key]!)).publish_ok, key).toBe(false);
+    }
+    const warn = (key: string) => checkProspect(parsed.prospects.find((x) => x.ref === key)!, null).filter((i) => i.field?.includes("privacy_footer_type")).map((i) => i.message).join(" ");
+    expect(warn("CLAIMA")).toMatch(/footer type A is declared, but the recorded source does not show/);
+    expect(warn("CLAIMB")).toMatch(/footer type B is for historical records only/);
+  });
+
+  it("the research instructions and context explain the official-website rule", async () => {
+    const { claudeInstructions, RESEARCH_JSON_SCHEMA } = await import("@/lib/research/claude-kit");
+    const [c] = await sql<{ settings: Record<string, unknown> }[]>`select settings from campaigns where id = ${CAMP}`;
+    expect(claudeInstructions({ policy: effectivePolicy(c!.settings), campaign: "x" })).toMatch(/Official-website sources only/);
+    expect(JSON.stringify(RESEARCH_JSON_SCHEMA)).toContain("privacy_footer_type");
   });
 });

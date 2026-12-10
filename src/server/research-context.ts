@@ -119,6 +119,7 @@ export function contextMarkdown(x: ResearchContext): string {
       `- Sender jurisdiction: ${p.sender_jurisdiction ?? "not recorded"}; recipient jurisdictions: ${p.recipient_jurisdictions.join(", ") || "not recorded"}`,
       `- Confirmed current contact role required: ${p.require_relevant_contact ? "yes" : "no"}`,
       `- Research geography: ${p.permitted_countries.length ? p.permitted_countries.join(", ") : "any country"}${p.paused_countries.length ? `; paused for new research: ${p.paused_countries.join(", ")}` : ""}`,
+      p.official_website_source_only ? `- Official-website sources only: published on the organisation's own website, with the exact source page, collection date and excerpt; privacy footer type A is recorded automatically${p.allowed_footer_types.length ? ` (permitted footer types: ${p.allowed_footer_types.join(", ")}; B and C only for client-approved historical records)` : ""}` : null,
       p.campaign_restrictions ? `- Restrictions: ${p.campaign_restrictions}` : null,
     ].filter(Boolean).join("\n")
     : `- ${p.note}`;

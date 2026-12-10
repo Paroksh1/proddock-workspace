@@ -12,6 +12,7 @@ import {
   parseEligibilityStatus, parseRejectionCategory, parseVerificationStatus, reconcileVerification,
   type EligibilityStatus, type RejectionCategory, type VerificationStatus,
 } from "./verification";
+import { deriveFooterType, domainOf } from "./policy";
 
 /** Version 1 files: {"schema": "proddock.research.v1", "prospects": [...]}. Still accepted. */
 export const RESEARCH_SCHEMA_ID = "proddock.research.v1";
@@ -86,6 +87,8 @@ export interface ResearchContact {
     publication: "published" | "inferred" | "other_approved" | null;
     excerpt: string | null;
     notes: string | null;
+    /** The footer type the researcher declares. Never stored as given: the CRM derives it from the source (see checkProspect). */
+    privacy_footer_type: "A" | "B" | "C" | null;
   } | null;
   verifications: ResearchVerification[];
   eligibility: ResearchEligibility | null;
@@ -411,6 +414,7 @@ function contactV2(x: Record<string, unknown>): Pick<ResearchContact, "role_stat
       source_url: str(d.source_url, 1000), source_type: str(d.source_type, 120), discovered_on: isoDate(d.discovered_on),
       publication: pick(d.publication, PUBLICATION, { publicly_published: "published", public: "published", provider_inferred: "inferred", approved: "other_approved" }),
       excerpt: str(d.excerpt ?? d.source_excerpt, 1000), notes: str(d.notes, 1000),
+      privacy_footer_type: (pick(d.privacy_footer_type, ["a", "b", "c"] as const, { type_a: "a", type_b: "b", type_c: "c", footer_a: "a", footer_b: "b", footer_c: "c" })?.toUpperCase() ?? null) as "A" | "B" | "C" | null,
     } : null,
     verifications: arr(verList).slice(0, 10).map((v) => normaliseVerification(obj(v))),
     eligibility: x.eligibility && typeof x.eligibility === "object" ? normaliseEligibility(obj(x.eligibility)) : null,
@@ -671,6 +675,15 @@ export function checkProspect(p: ResearchProspect, template: TemplateInfo | null
   for (const [i, c] of p.contacts.entries()) {
     const who = c.name ?? c.job_title ?? `Contact ${i + 1}`;
     if (webUrl(c.email_discovery?.source_url ?? null).bad) err(`contacts.${i}.email_discovery.source_url`, `${who}: email source link is not a valid web address.`);
+    // The privacy footer type is derived from the recorded source, never taken from the file; a declared value is cross-checked.
+    const declared = c.email_discovery?.privacy_footer_type ?? null;
+    if (declared && c.email) {
+      const f = `contacts.${i}.email_discovery.privacy_footer_type`;
+      if (declared !== "A")
+        warn(f, `${who}: footer type ${declared} is for historical records only and is not set by an import; ProdDock records it with the client's written approval.`);
+      else if (deriveFooterType(c.email_discovery, domainOf(p.organisation.website)) !== "A")
+        warn(f, `${who}: footer type A is declared, but the recorded source does not show the address published on the organisation's own website, so no footer type will be recorded.`);
+    }
     if ((c.verifications.length || c.eligibility) && !c.email) err(`contacts.${i}`, `${who}: verification or eligibility is recorded but there is no email address.`);
     for (const [j, v] of c.verifications.entries()) {
       const f = `contacts.${i}.verifications.${j}`;
