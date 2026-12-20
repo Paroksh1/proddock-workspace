@@ -52,7 +52,21 @@ const PROVIDER_RESULTS: Record<string, VerificationStatus> = {
   abuse: "abuse", complainer: "abuse",
   unverified: "unverified", not_verified: "unverified",
   unavailable: "verification_unavailable", verification_unavailable: "verification_unavailable", error: "verification_unavailable", timeout: "verification_unavailable",
+  // Apollo.io Email Validation: "validated" = the validator confirmed the mailbox accepts mail. "not_validated"
+  // also covers catch-all domains and checks with no verdict, so it is never valid (see AMBIGUOUS_RESULTS).
+  validated: "valid", not_validated: "unknown",
+  // Apollo.io's stored contact statuses are database labels with no check date, not a verification check.
+  // "likely to engage", "extrapolated" and "guessed" never count; Apollo's stored "verified" is deliberately
+  // left unrecognised so it can never be recorded as valid (record an Email Validation result instead).
+  likely_to_engage: "unverified", extrapolated: "unverified", guessed: "unverified",
+  update_required: "requires_reverification",
 };
+
+/**
+ * Results that do not say which non-deliverable outcome occurred (Apollo's "not_validated" covers catch-all,
+ * undeliverable and no-verdict checks). Any non-valid status is accepted with them without a mismatch warning.
+ */
+const AMBIGUOUS_RESULTS = new Set(["not_validated"]);
 
 const key = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, "_");
 
@@ -104,11 +118,21 @@ export function reconcileVerification(status: VerificationStatus | null, provide
         : "No provider result was given, so the verification is recorded as Unknown, not Valid.",
     };
   }
-  if (meaning && meaning !== s && !(s === "requires_reverification" || s === "unverified")) {
+  const ambiguous = !!providerResult && AMBIGUOUS_RESULTS.has(key(providerResult));
+  if (meaning && meaning !== s && !ambiguous && !(s === "requires_reverification" || s === "unverified")) {
     return { status: s, warning: `Provider result "${providerResult!.slice(0, 60)}" usually means ${VERIFICATION_LABEL[meaning]}, but the record says ${VERIFICATION_LABEL[s]}. Check the record.` };
   }
   return { status: s };
 }
+
+/**
+ * How to record results from providers whose wording needs care. Shown in the research instructions and the
+ * campaign context export. Whether a provider counts at all is each campaign's "approved_providers" setting.
+ */
+export const PROVIDER_RECORDING_NOTES: readonly string[] = [
+  "Apollo.io: only an Apollo Email Validation check is a verification. Record \"provider\": \"Apollo.io\" and the validation_status word for word as \"provider_result\" (\"validated\" or \"not_validated\"). Only \"validated\" may be recorded as \"valid\". Record \"not_validated\" as \"unknown\", or as \"catch_all\" (with \"catch_all\": true) or \"invalid\" only when Apollo says so; it never counts. \"verified_at\" is when the validation ran; \"provider_reference\" is Apollo's request id (with the record id); put the validator Apollo names in \"provider_details\" as {\"validator\": \"…\"}.",
+  "Apollo.io search and enrichment results, including Apollo's stored email status (\"verified\", \"unverified\", \"likely to engage\", \"unavailable\"), are discovery data, not verification: never record them in \"verifications\" as valid. An address found through Apollo is \"email_discovery\" method \"provider_lookup\"; where the campaign requires official-website sources or published addresses, the address must still be found on the organisation's own website and recorded as \"published_source\" with that page.",
+];
 
 export const READINESS_STATES = [
   "research_incomplete", "qualification_failed", "contact_unavailable", "verification_failed", "verification_incomplete",

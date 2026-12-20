@@ -4,7 +4,7 @@
  * docs/RESEARCH-FORMAT.md. Version 2.0 is the canonical contract; version 1 files are still accepted.
  */
 import { QC_FIELDS, RESEARCH_SCHEMA_ID, RESEARCH_SCHEMA_V2_ID, RESEARCH_SCHEMA_VERSION } from "./format";
-import { ELIGIBILITY_STATUSES, REJECTION_CATEGORIES, VERIFICATION_STATUSES } from "./verification";
+import { ELIGIBILITY_STATUSES, PROVIDER_RECORDING_NOTES, REJECTION_CATEGORIES, VERIFICATION_STATUSES } from "./verification";
 import type { QualificationPolicy } from "./policy";
 
 const text = (description: string, maxLength = 8000) => ({ type: ["string", "null"], maxLength, description });
@@ -209,8 +209,8 @@ const verificationSchema = {
   required: ["provider", "provider_result", "status", "verified_at"],
   additionalProperties: false,
   properties: {
-    provider: text("The external verification provider, e.g. ZeroBounce or Hunter. Required for the record to count.", 120),
-    provider_result: text("The provider's result exactly as it reported it, e.g. \"valid\", \"deliverable\", \"catch-all\". Required.", 200),
+    provider: text("The external verification provider, e.g. ZeroBounce, Hunter or Apollo.io, written the same way as in the campaign's approved providers. Required for the record to count.", 120),
+    provider_result: text("The provider's result exactly as it reported it, e.g. \"valid\", \"deliverable\", \"catch-all\", or Apollo.io Email Validation's \"validated\" / \"not_validated\". Required.", 200),
     status: { type: "string", enum: [...VERIFICATION_STATUSES], description: "Normalised status. Only \"valid\" counts as a successful verification, and only when provider_result is a recognised deliverable result." },
     verified_at: { type: ["string", "null"], description: "When the provider performed the check: ISO 8601 date-time (preferred) or YYYY-MM-DD. Never the import date." },
     provider_reference: text("Provider request or evidence identifier. At least one of provider_reference, evidence or evidence_url is required for the record to count.", 200),
@@ -488,6 +488,7 @@ Rules:
 3. Use only business contact details. Never collect personal email addresses or private contact information.
 4. Contacts: name a person only if a source names them; otherwise set "name" to null and give "job_title" or the department. Record how each email was obtained in "email_discovery" (a method and where it came from: a source link, source type or excerpt) and whether it is publicly published or provider-inferred. A contact without this record does not qualify. For "role_verification" "confirmed", give the source and the date checked. These are different things: do not call an inferred address published.
 5. Verification: record each external verification you actually performed in "verifications" for that exact address, with the provider, the provider's own result word for word, the normalised status, the time the provider checked it, and its evidence (a provider reference, an evidence note or a link; a record without any of these does not count). Catch-all, unknown, risky and unavailable are NOT successful. A "valid" status is refused when anything else the provider reported contradicts it (catch-all domain, a mailbox or domain status that is not deliverable, or a risk indicator such as disposable or spam trap): record those fields exactly as reported. Never copy a verification from one address to another.
+${PROVIDER_RECORDING_NOTES.map((n) => `   - ${n}`).join("\n")}
 6. Eligibility: record a documented outreach eligibility assessment for the same address: recipient and sender jurisdiction, framework, basis, explanation, sources and date. Use "conditional" or "requires_review" whenever anything is outstanding, and say what in "unresolved_concerns". Use "conditions" only for conditions that apply when sending (e.g. include an opt-out). A published business email or a valid verification does not by itself make outreach eligible.
 7. Acceptance conditions for this campaign. A prospect is accepted only when: it matches the target profile ("qualification.matches_target_profile": true); its score meets the threshold${ctx.threshold != null ? ` (${ctx.threshold})` : ""}; it has a specific, evidence-backed reason for selection; and at least one relevant contact's address has both a successful verification and an eligible assessment. Policy:
 ${policyLines}

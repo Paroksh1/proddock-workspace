@@ -52,7 +52,7 @@ export function PolicyFields({ policy, isNew }: { policy: QualificationPolicy | 
                   <p className="hint">The standard policy uses 30 days. ProdDock&apos;s choice, not a legal rule; left blank, age is not checked and the gap is shown.</p></div>
                 <div><label className="label" htmlFor="qp-prov">Approved providers</label>
                   <textarea id="qp-prov" name="qp.approved_providers" rows={2} defaultValue={p.approved_providers.join("\n")} className="field" placeholder="Any provider" />
-                  <p className="hint">One per line, e.g. ZeroBounce. Blank accepts any.</p></div>
+                  <p className="hint">One per line, written as the research records it, e.g. ZeroBounce, Hunter or Apollo.io. Blank accepts any.</p></div>
               </div>
             </fieldset>
             <fieldset className="space-y-1.5">

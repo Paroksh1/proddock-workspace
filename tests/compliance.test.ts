@@ -64,7 +64,7 @@ let WS = "", WS2 = "", CAMP = "", LEGACY = "";
 interface C {
   email: string;
   d?: Partial<{ method: string; source_url: string | null; source_type: string | null; discovered_on: string | null; publication: string; excerpt: string | null }>;
-  v?: Partial<{ status: string; provider_result: string; verified_at: string }>;
+  v?: Partial<{ provider: string; status: string; provider_result: string; verified_at: string; catch_all: boolean; provider_reference: string }>;
 }
 const orgName = (key: string) => `${createHash("sha256").update(key + RUN).digest("hex").slice(0, 12)} ${key}`;
 const host = (key: string) => `${key.toLowerCase()}-${RUN}.example`;
@@ -561,3 +561,77 @@ describe("5. Research JSON import populates the compliance fields", () => {
     expect(JSON.stringify(RESEARCH_JSON_SCHEMA)).toContain("privacy_footer_type");
   });
 });
+
+describe("Apollo.io Email Validation results (migration 20261220000100)", () => {
+  const APOLLO = "Apollo.io";
+  const at = (days: number) => new Date(dbNow().getTime() - days * 86_400_000).toISOString();
+  const v = (provider_result: string, status: string, extra: Partial<NonNullable<C["v"]>> = {}) =>
+    ({ provider: APOLLO, provider_result, status, verified_at: at(1), provider_reference: "illustrative-request-id", ...extra });
+  let ids: Record<string, string> = {};
+  let other: Record<string, string> = {};
+
+  beforeAll(async () => {
+    const apolloCamp = await newCampaign(WS, `Apollo approved ${RUN}`, { ...SOURCE_POLICY, approved_providers: [APOLLO], verification_max_age_days: 30 });
+    const legacyCamp = await newCampaign(WS, `Hunter and ZeroBounce only ${RUN}`, { ...SOURCE_POLICY, approved_providers: ["Hunter", "ZeroBounce"], verification_max_age_days: 30 });
+    ({ ids } = await load(apolloCamp, [
+      prospect("APVALID", { v: v("validated", "valid") }),
+      prospect("APNOTVAL", { v: v("not_validated", "valid") }),
+      prospect("APCATCH", { v: v("not_validated", "catch_all", { catch_all: true }) }),
+      prospect("APSTORED", { v: v("verified", "valid") }),
+      prospect("APLIKELY", { v: v("likely to engage", "valid") }),
+      prospect("APOLD", { v: v("validated", "valid", { verified_at: at(31) }) }),
+      prospect("APLOOKUP", { v: v("validated", "valid"), d: { method: "provider_lookup", publication: "inferred", source_url: null, source_type: "Apollo.io database", excerpt: null } }),
+    ]));
+    ({ ids: other } = await load(legacyCamp, [prospect("APNOTAPPROVED", { v: v("validated", "valid") })]));
+  });
+
+  it("the database and the importer read Apollo's wording the same way", async () => {
+    const { providerResultMeaning } = await import("@/lib/research/verification");
+    for (const w of ["validated", "not_validated", "not validated", "verified", "likely to engage", "extrapolated", "guessed", "update required", "unavailable", "unverified", "deliverable", "catch-all"]) {
+      const [r] = await sql<{ m: string | null }[]>`select app.verification_meaning(${w}) as m`;
+      expect(r!.m, w).toBe(providerResultMeaning(w));
+    }
+    expect(providerResultMeaning("validated")).toBe("valid");
+    expect(providerResultMeaning("verified")).toBeNull();
+  });
+
+  it("only a 'validated' Email Validation result from an approved provider passes the gate", async () => {
+    const ok = await readiness(ids.APVALID!);
+    expect(ok.publish_ok, ok.reason ?? "").toBe(true);
+    const rec = await sql<{ status: string; provider: string; provider_result: string }[]>`select status, provider, provider_result from email_verifications where prospect_id = ${ids.APVALID!}`;
+    expect(rec).toEqual([{ status: "valid", provider: APOLLO, provider_result: "validated" }]);
+  });
+
+  it("not_validated, catch-all and Apollo's stored labels are never valid", async () => {
+    for (const key of ["APNOTVAL", "APCATCH", "APSTORED", "APLIKELY"]) {
+      const r = await readiness(ids[key]!);
+      expect(r.publish_ok, key).toBe(false);
+      expect(["verification_failed", "verification_incomplete"], `${key}: ${r.state}`).toContain(r.state);
+      const [rec] = await sql<{ status: string }[]>`select status from email_verifications where prospect_id = ${ids[key]!}`;
+      expect(rec!.status, key).not.toBe("valid");
+    }
+  });
+
+  it("the 30-day freshness rule, the official-website rule and the approved-provider list still apply", async () => {
+    expect((await readiness(ids.APOLD!)).state).toBe("reverification_required");
+    const lookup = await readiness(ids.APLOOKUP!);
+    expect(lookup.publish_ok).toBe(false);
+    expect(lookup.state).toBe("contact_unavailable");
+    const legacy = await readiness(other.APNOTAPPROVED!);
+    expect(legacy.publish_ok).toBe(false);
+    expect(legacy.state).toBe("verification_failed");
+  });
+
+  it("the research instructions, schema and context export say how to record Apollo results", async () => {
+    const { claudeInstructions, RESEARCH_JSON_SCHEMA } = await import("@/lib/research/claude-kit");
+    const { buildResearchContext, contextMarkdown } = await import("@/server/research-context");
+    const text = claudeInstructions();
+    expect(text).toMatch(/only an Apollo Email Validation check is a verification/);
+    expect(text).toMatch(/are discovery data, not verification/);
+    expect(JSON.stringify(RESEARCH_JSON_SCHEMA)).toContain("not_validated");
+    const ctx = await asUser(ops.id, (tx) => buildResearchContext(tx as never, CAMP, { history: false }));
+    expect(ctx!.verification_recording_notes.join(" ")).toMatch(/Apollo\.io/);
+    expect(contextMarkdown(ctx!)).toMatch(/Only "validated" may be recorded as "valid"/);
+  });
+});
+

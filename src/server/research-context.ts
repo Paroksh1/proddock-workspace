@@ -3,7 +3,7 @@ import type { Tx } from "@/lib/db";
 import { RESEARCH_SCHEMA_VERSION } from "@/lib/research/format";
 import { effectivePolicy, type QualificationPolicy } from "@/lib/research/policy";
 import { claudeInstructions } from "@/lib/research/claude-kit";
-import { REJECTION_LABEL, type RejectionCategory } from "@/lib/research/verification";
+import { PROVIDER_RECORDING_NOTES, REJECTION_LABEL, type RejectionCategory } from "@/lib/research/verification";
 
 /**
  * Campaign context for the external research environment. Contains only what the research task needs:
@@ -23,6 +23,8 @@ export interface ResearchContext {
   };
   scoring: { scorecard: string | null; version: number | null; max_score: number | null; threshold: number | null; criteria: { criterion: string; points: number; description: string | null }[] };
   qualification_policy: (Omit<QualificationPolicy, "adopted_on"> & { adopted: true }) | { adopted: false; note: string };
+  /** How to record results from providers whose wording needs care (e.g. Apollo.io). */
+  verification_recording_notes: string[];
   approvals: { prospect_approval_required: boolean; email_draft_approval_required: boolean };
   outreach: { tone: string | null; sender_identity: string | null };
   exclusions: { organisation: string | null; domain: string | null; reason: string; scope: string }[];
@@ -76,6 +78,7 @@ export async function buildResearchContext(tx: Tx, campaignId: string, opts: { h
     qualification_policy: policy
       ? (({ adopted_on: _a, ...rest }) => ({ ...rest, adopted: true as const }))(policy)
       : { adopted: false, note: "This campaign has not adopted the Qualification & Outreach Policy. Record verification and eligibility where available." },
+    verification_recording_notes: [...PROVIDER_RECORDING_NOTES],
     approvals: { prospect_approval_required: c.approval_required, email_draft_approval_required: c.message_approval_required },
     outreach: { tone: text(s.outreach_tone), sender_identity: text(s.sender_identity) },
     exclusions: exc.filter((e) => !e.is_suppression).map((e) => ({
@@ -115,6 +118,7 @@ export function contextMarkdown(x: ResearchContext): string {
       `- Publicly published address required: ${p.require_published_email ? "yes" : "no"}; inferred addresses permitted: ${p.allow_inferred_email ? "yes" : "no"}`,
       `- Verification freshness: ${p.verification_max_age_days ? `${p.verification_max_age_days} days` : "not set"}`,
       `- Approved providers: ${p.approved_providers.join(", ") || "any"}`,
+      ...PROVIDER_RECORDING_NOTES.map((n) => `- ${n}`),
       `- Documented eligibility assessment required: ${p.require_eligibility ? "yes" : "no"}${p.require_eligibility_evidence ? " (with evidence)" : ""}`,
       `- Sender jurisdiction: ${p.sender_jurisdiction ?? "not recorded"}; recipient jurisdictions: ${p.recipient_jurisdictions.join(", ") || "not recorded"}`,
       `- Confirmed current contact role required: ${p.require_relevant_contact ? "yes" : "no"}`,
