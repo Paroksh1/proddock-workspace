@@ -226,6 +226,7 @@ export function WorkspaceSwitcher({
   allLabel?: string;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [pending, setPending] = useState(false);
   return (
     <label className="relative inline-flex items-center">
@@ -235,9 +236,16 @@ export function WorkspaceSwitcher({
         disabled={pending}
         onChange={async (e) => {
           setPending(true);
-          await onSelect(e.target.value);
-          setPending(false);
-          router.refresh();
+          try {
+            await onSelect(e.target.value);
+            // Land on the section's own page with no filters: a record, campaign or batch from the
+            // previous client would otherwise stay on screen or empty the new client's lists.
+            const section = pathname.split("/").slice(0, 3).join("/") || "/";
+            router.replace(section);
+            router.refresh();
+          } finally {
+            setPending(false);
+          }
         }}
         className="field h-8 max-w-[220px] py-0 text-[13px]"
       >

@@ -3,7 +3,9 @@ import { cookies } from "next/headers";
 import { listAccessibleWorkspaces, type CurrentUser } from "@/lib/auth";
 import { asUser } from "@/lib/db";
 
-export const SCOPE_COOKIE = "pd_ws";
+import { SCOPE_COOKIE } from "@/lib/scope-cookie";
+
+export { SCOPE_COOKIE };
 
 /** The admin's selected workspace filter ("all" or a workspace id they can access). */
 export async function getAdminScope(user: CurrentUser, override?: string | null) {

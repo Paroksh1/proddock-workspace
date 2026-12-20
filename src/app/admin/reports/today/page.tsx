@@ -1,6 +1,7 @@
 import { requireStaff } from "@/lib/auth";
 import { asUser } from "@/lib/db";
 import { sp } from "@/server/queries";
+import { getAdminScope } from "@/server/scope";
 import { PageHeader, EmptyState, LinkButton } from "@/components/ui";
 import { PageHelp } from "@/components/page-help";
 import { ActionForm, SubmitButton } from "@/components/client/forms";
@@ -13,12 +14,14 @@ export default async function TodaysReportPage({ searchParams }: { searchParams:
   const user = await requireStaff();
   const q = await searchParams;
   const wanted = sp(q.campaign);
+  const ws = (await getAdminScope(user)).workspaceId;
   const campaigns = await asUser(user.id, (tx) => tx<{ id: string; name: string; workspace_name: string; report_id: string | null; report_status: string | null }[]>`
     select c.id, c.name, w.name as workspace_name, r.id as report_id, r.status as report_status
     from campaigns c join workspaces w on w.id = c.workspace_id
     left join lateral (select r.id, r.status from reports r where r.campaign_id = c.id and r.kind = 'daily'
       and (r.period_start at time zone w.timezone)::date = (now() at time zone w.timezone)::date order by r.created_at limit 1) r on true
     where c.status = 'active' and c.archived_at is null and app.is_workspace_staff(c.workspace_id)
+      and (${ws}::uuid is null or c.workspace_id = ${ws})
     order by w.name, c.name`);
   const list = wanted ? campaigns.filter((c) => c.id === wanted) : campaigns;
   return (

@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { applyWorkspaceParam } from "@/lib/scope-redirect";
 
 const PUBLIC_PATHS = ["/login", "/favicon.ico", "/icon.svg"];
 
@@ -32,7 +33,7 @@ export async function proxy(request: NextRequest) {
     url.search = path === "/" ? "" : `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
     return NextResponse.redirect(url);
   }
-  return response;
+  return applyWorkspaceParam(request, response) ?? response;
 }
 
 export const config = {
