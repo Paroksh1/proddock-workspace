@@ -569,11 +569,12 @@ describe("Apollo.io Email Validation results (migration 20261220000100)", () => 
     ({ provider: APOLLO, provider_result, status, verified_at: at(1), provider_reference: "illustrative-request-id", ...extra });
   let ids: Record<string, string> = {};
   let other: Record<string, string> = {};
+  let apolloCamp = "", apolloBatch = "";
 
   beforeAll(async () => {
-    const apolloCamp = await newCampaign(WS, `Apollo approved ${RUN}`, { ...SOURCE_POLICY, approved_providers: [APOLLO], verification_max_age_days: 30 });
+    apolloCamp = await newCampaign(WS, `Apollo approved ${RUN}`, { ...SOURCE_POLICY, approved_providers: [APOLLO], verification_max_age_days: 30 });
     const legacyCamp = await newCampaign(WS, `Hunter and ZeroBounce only ${RUN}`, { ...SOURCE_POLICY, approved_providers: ["Hunter", "ZeroBounce"], verification_max_age_days: 30 });
-    ({ ids } = await load(apolloCamp, [
+    ({ ids, batchId: apolloBatch } = await load(apolloCamp, [
       prospect("APVALID", { v: v("validated", "valid") }),
       prospect("APNOTVAL", { v: v("not_validated", "valid") }),
       prospect("APCATCH", { v: v("not_validated", "catch_all", { catch_all: true }) }),
@@ -620,6 +621,27 @@ describe("Apollo.io Email Validation results (migration 20261220000100)", () => 
     const legacy = await readiness(other.APNOTAPPROVED!);
     expect(legacy.publish_ok).toBe(false);
     expect(legacy.state).toBe("verification_failed");
+  });
+
+  it("an approved Apollo 'validated' contact clears the outreach readiness gate; not_validated never does", async () => {
+    // Same privacy-notice settings as the source-controlled campaign, then the client's written launch approval.
+    const [src] = await sql<{ settings: Record<string, unknown> }[]>`select settings from campaigns where id = ${CAMP}`;
+    const { qualification_policy: _q, ...rest } = src!.settings;
+    await setSettings(apolloCamp, rest);
+    actAs(ops);
+    expect((await publishBatch({ ok: false }, form({ id: apolloBatch, confirm: "yes" }))).ok).toBe(true);
+    actAs(client);
+    expect((await recordDecision({ prospectIds: [ids.APVALID!], decision: "approved", confirmBulk: true })).ok).toBe(true);
+    actAs(boss);
+    expect((await recordLaunchApproval({ ok: false }, form({ campaignId: apolloCamp, approvedOn: dbDay(-1), approvedBy: "Illustrative client", reference: "Illustrative written approval, Apollo test" }))).ok).toBe(true);
+    const r = await readiness(ids.APVALID!);
+    expect(r.state, r.reason ?? "").toBe("approved_ready_for_outreach");
+    expect(r.outreach_ok).toBe(true);
+    actAs(ops);
+    const m = await bulkRecordOutreach({ prospectIds: [ids.APVALID!], kind: "ready", occurredAt: past(), confirmed: true });
+    expect(m.ok, m.error).toBe(true);
+    expect(m.data?.blocked).toEqual([]);
+    for (const key of ["APNOTVAL", "APCATCH", "APSTORED", "APLIKELY"]) expect((await readiness(ids[key]!)).outreach_ok, key).toBe(false);
   });
 
   it("the research instructions, schema and context export say how to record Apollo results", async () => {
